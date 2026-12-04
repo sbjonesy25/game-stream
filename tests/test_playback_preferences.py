@@ -126,6 +126,33 @@ def test_overlay_preferences_shortcuts_disabled_pointer_enabled_and_no_overlays(
         wall.close()
 
 
+def test_interactive_recovery_allows_load_and_serializes_browser_replacement(monkeypatch):
+    from game_stream import app as module
+    app = QApplication.instance() or QApplication([])
+    events=[]
+    def resolve(url,*args,cancel,on_diagnostics,**kwargs):
+        events.append(('open',url))
+        on_diagnostics(dict(waiting_for_user=True,phase='blocked',startup_issue='redirect'))
+        cancel.wait(5)
+        events.append(('closed',url))
+    monkeypatch.setattr(module,'resolve',resolve)
+    wall=Wall(Mock());pane=wall.panes[0]
+    try:
+        pane.url.setText('https://example.com/first');pane.load()
+        until(lambda:pane.worker and pane.worker.isRunning() and pane.load_button.isEnabled())
+        previous_generation=pane._request_generation
+        pane.url.setText('https://example.com/second');pane.load_button.click()
+        until(lambda:('open','https://example.com/second') in events and pane.worker and pane.load_button.isEnabled())
+        assert events.index(('closed','https://example.com/first')) < events.index(('open','https://example.com/second'))
+        pane.load_button.setEnabled(False)
+        pane.source_diagnostics(dict(waiting_for_user=True),previous_generation)
+        assert not pane.load_button.isEnabled()
+        pane.source_diagnostics(dict(waiting_for_user=True),pane._request_generation)
+        assert pane.load_button.isEnabled()
+    finally:
+        pane.stop();until(lambda:pane.worker is None);wall.close()
+
+
 def test_replace_waits_for_cleanup_skips_superseded_urls(monkeypatch):
     from game_stream import app as module
     from game_stream.bridge import BrowserRelay

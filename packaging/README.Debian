@@ -2,7 +2,7 @@ Game Stream for Ubuntu amd64
 ===========================
 
 Install with:
-  sudo apt install ./game-stream_0.2.10_amd64.deb
+  sudo apt install ./game-stream_0.2.11_amd64.deb
 
 Open Applications > Game Stream. First launch requires internet and about 2 GB
 of free disk space for its private Python dependencies and Chromium browser.
@@ -30,19 +30,20 @@ This is not an Android APK and does not run on Android.
 
 Standalone uninstall tools are also distributed with each release:
   bash uninstall-game-stream.sh [--dry-run] [--purge-user-data]
-The game-stream-uninstaller_0.2.10.tar.gz bundle contains this script and instructions.
+The game-stream-uninstaller_0.2.11.tar.gz bundle contains this script and instructions.
 
-Release 0.2.10 keeps recognized StreamEast event links on their selected game,
-blocking same-site home redirects as well as unrelated pages/sites. Numbered
-servers for the same game and embedded player/CDN navigation remain available.
-Chromium checks HTTP redirects and Refresh headers before replacing the player;
-script, meta-refresh, form and history navigation are protected too. Observed
-popunder initialization is suppressed. Initial server redirects without a player
-produce a specific error; no automatic reload loop is introduced. Preferences >
-Browser controls protection and blocked domains, applied on the next Load.
-Disable protection and reload if ordinary site sign-in requires navigation.
-Debug counters stay current after handoff, without URLs or cookies.
-The source browser remains Chromium and application playback uses VLC.
+Release 0.2.11 fixes the immediate browser close after a blocked startup redirect.
+With Preferences > Playback > Show browser enabled, Chromium stays open with a
+local recovery page and Retry source button. The blocked hostname/path is shown
+with query values hidden. Retry keeps the browser context/cookies and all normal
+TLS/cookie checks. An early allowed navigation, startup connection/certificate
+error or slow/manual Play no longer ends visible-browser resolution immediately.
+Load remains available to replace a waiting source, closing the old browser first.
+There are no automatic source retries; Stop and app shutdown close the browser.
+Headless/noninteractive resolution retains its timeout/error behavior.
+Game-page locks, popup protection and existing transfer limits remain in force.
+Debug reports add approved startup/waiting flags without error dumps or redirect
+URLs. The source browser remains Chromium and application playback uses VLC.
 No video frames are copied, no media is saved to disk, and no transcoder dependency
 is added. DRM/EME and WebM SourceBuffers are not supported; the current stream's
 codecs must also be supported by native VLC. Some ads can still require site-specific

@@ -7,6 +7,7 @@
     const topLevel = window === window.top;
     function allowedTop(url) {
         const target = new URL(url,location.href);
+        if (target.username || target.password) return false;
         const requested = policy.source_origin || location.origin;
         const expected = requested.startsWith('http://') && location.origin === requested.replace(/^http:/,'https:')
             ? location.origin : requested;

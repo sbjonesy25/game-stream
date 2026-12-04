@@ -9,11 +9,11 @@ The normal viewing window does not embed the source website.
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.10_amd64.deb](releases/game-stream_0.2.10_amd64.deb)**
+Download **[game-stream_0.2.11_amd64.deb](releases/game-stream_0.2.11_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.10_amd64.deb
+sudo apt install ./game-stream_0.2.11_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -46,7 +46,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.10 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.11 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -327,10 +327,24 @@ aspect ratio, so individual panes can still have letterboxing.
   checks the repository, then offers installation if a newer package exists.
 
 If the website responds to the initial game request with an HTTP redirect away
-before supplying any player, the app reports that directly. Blocking a redirect
-cannot create a stream for an expired/unavailable link or satisfy a site login.
-Use another current event/server URL, or temporarily turn protection off and
-reload if you need ordinary sign-in. Protection changes apply on the next Load.
+before supplying any player, **Show browser** mode keeps Chromium open with a
+local recovery page and **Retry source** button. The destination's hostname/path
+is displayed with credentials, query values and fragments hidden. Initial network
+or certificate failures also keep the visible browser open; TLS verification
+stays enabled. Retry reuses that browser context and its cookies. Cookies set by
+an intercepted server redirect are retained under Chromium's normal cookie rules.
+The app does not automatically retry requests. **Load** remains available so you
+can replace a blocked link; the old browser closes before its replacement starts.
+An early navigation to another allowed player page continues instead of closing
+the browser. Visible mode also keeps waiting after the detection deadline, so a
+late Play click or manual server selection can still hand off video.
+
+Blocking a redirect cannot create a stream for an expired/unavailable link or
+satisfy a site login. Use another current event/server URL, or temporarily turn
+protection off and reload if you need ordinary sign-in. Protection changes apply
+on the next Load. Headless/noninteractive resolution retains its timeout/error
+behavior. Stop, replacing a link, reducing panes and closing the app still dispose
+of the associated browser, worker and relay.
 An already-loaded player is preserved when a subsequent HTTP redirect is blocked;
 the app does not repeatedly reload the source page.
 
@@ -680,6 +694,8 @@ before page scripts and at the browser response layer. A second browser engine
 would add maintenance and memory use. Research references, adversarial test
 coverage and the live-site access limitation are documented in
 [`validation/browser-navigation-0.2.10.md`](validation/browser-navigation-0.2.10.md).
+The startup-window regression and its recovery checks are documented in
+[`validation/browser-lifecycle-0.2.11.md`](validation/browser-lifecycle-0.2.11.md).
 
 DRM/EME media is skipped. WebM SourceBuffers, MediaSource instances created
 entirely inside a worker, and codecs unsupported by native VLC are not covered.
@@ -742,7 +758,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.10_amd64.deb
+sudo apt install ./releases/game-stream_0.2.11_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -753,7 +769,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.10.tar.gz`](releases/game-stream-uninstaller_0.2.10.tar.gz)**
+**[`game-stream-uninstaller_0.2.11.tar.gz`](releases/game-stream-uninstaller_0.2.11.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -780,7 +796,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **135 tests passed on Python 3.12 and 3.14** with
+Current development validation: **142 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,

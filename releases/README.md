@@ -1,10 +1,10 @@
 # Ubuntu installer
 
-Download `game-stream_0.2.10_amd64.deb` and `SHA256SUMS` from this directory.
+Download `game-stream_0.2.11_amd64.deb` and `SHA256SUMS` from this directory.
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo apt install ./game-stream_0.2.10_amd64.deb
+sudo apt install ./game-stream_0.2.11_amd64.deb
 ```
 
 Open **Applications → Game Stream**. First launch downloads its private Python
@@ -21,24 +21,24 @@ The package is built from the source in this repository using
 libraries come from apt; Python/browser setup runs as the desktop user. See the
 root README for source installation, preferences and validation limits.
 
-v0.2.10 keeps recognized StreamEast event links on the selected game, including
-blocking redirects back to the same site's home page. Numbered game servers and
-embedded player/CDN navigation remain available. Chromium checks HTTP redirects
-and Refresh headers before replacing the player; script, form, meta-refresh and
-history navigation are protected too. The observed popunder initialization API
-is suppressed. Initial server redirects without a player produce a specific error
-instead of a reload loop. Preferences > Browser controls protection and blocked
-domains; changes apply on the next Load. Post-handoff debug counters stay current.
-The source browser remains Chromium and native VLC plays the application video.
-Local browser/HTTP regression tests cover the three supplied URL shapes; live
-provider access is blocked by the development environment's network policy.
+v0.2.11 fixes the immediate browser close after a blocked startup redirect.
+With Show browser enabled, Chromium stays open with a local recovery page and
+Retry source button. The blocked hostname/path is shown with query values hidden.
+Retry keeps the browser context and cookies; it does not bypass redirect protection
+or TLS checks. Early allowed navigation, startup network/certificate errors and
+late Play clicks no longer end visible-browser resolution immediately. Load stays
+available to replace a waiting source, with serialized teardown of its old browser.
+No automatic source retry is added. Stop and app shutdown still close the browser.
+Headless/noninteractive resolution retains its timeout/error behavior.
+Local browser tests cover recovery, cookie retention, handoff and cleanup; the
+development environment still blocks live provider access.
 See the root README for supported formats and remaining limits.
 Source, icon, update feed and installer are verified by the release workflow.
 
 ## Standalone uninstall tools
 
 - `uninstall-game-stream.sh`: download and run with `bash uninstall-game-stream.sh`.
-- `game-stream-uninstaller_0.2.10.tar.gz`: the same standalone script with instructions.
+- `game-stream-uninstaller_0.2.11.tar.gz`: the same standalone script with instructions.
 
 Both support `--dry-run` and `--purge-user-data`; run as the normal desktop user
 with the app closed. For a source checkout, `scripts/uninstall-current-setup.sh`

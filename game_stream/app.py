@@ -348,6 +348,9 @@ class Pane(QFrame):
     def source_diagnostics(self, value, generation):
         if generation == self._request_generation and isinstance(value, dict):
             self.resolver_diagnostics = dict(value)
+            if (value.get('waiting_for_user') is True and self.worker and
+                    not self.worker.cancel.is_set() and not self.wall.closing):
+                self.load_button.setEnabled(True)
 
     def resolver_finished(self):
         worker = self.worker

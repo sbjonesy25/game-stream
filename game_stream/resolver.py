@@ -90,6 +90,8 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
     from .bridge import BrowserRelay
     from .cmaf import CmafRelay
     from .browser_guard import BrowserGuard
+    from .browser_recovery import WAITING, navigation_issue, recovery_text, show_recovery
+    interactive = visible and on_ready is not None
     guard = BrowserGuard(browser_protection, blocked_hosts, source_url=url)
     if browser_protection and guard.blocked(url, 'document'):
         raise ValueError('The source is blocked by browser protection. Check Preferences → Browser and reload.')
@@ -157,20 +159,41 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
 
             page.on('response', inspect)
             deadline = monotonic() + timeout
+            recovery_kind = None
+            startup_issue = 'none'
+            recovery_redirect_count = 0
             try:
                 page.goto(url, wait_until='domcontentloaded', timeout=30000)
             except BrowserTimeout:
                 pass
-            except BrowserError:
+            except BrowserError as exc:
+                if page.is_closed() or not browser.is_connected():
+                    raise
                 if guard.initial_redirect_blocked:
+                    recovery_kind = 'redirect-home' if guard.redirect_reason == 'home' else 'redirect'
+                    startup_issue = 'redirect'
                     destination = 'its home page' if guard.redirect_reason == 'home' else 'a different page'
                     if on_diagnostics:
                         on_diagnostics(dict(guard.counts, protection=browser_protection,
-                                            video_seen=False, phase='blocked', navigation_scope='game' if guard.game_path else 'site'))
-                    raise RuntimeError(f'The website redirected this source to {destination} before providing a player. '
-                        'Game Stream blocked that redirect. The link may be unavailable, expired or require site sign-in. '
-                        'Try another current game/server link; disable Browser protection only if you need ordinary sign-in.') from None
-                raise
+                                            video_seen=False, phase='blocked', waiting_for_user=interactive,
+                                            startup_issue='redirect', navigation_block_reason=guard.redirect_reason,
+                                            navigation_scope='game' if guard.game_path else 'site'))
+                    if not interactive:
+                        raise RuntimeError(f'The website redirected this source to {destination} before providing a player. '
+                            'Game Stream blocked that redirect. The link may be unavailable, expired or require site sign-in. '
+                            'Enable Preferences → Playback → Show browser and reload to inspect it. '
+                            'Try another current game/server link; disable Browser protection only if you need ordinary sign-in.') from None
+                else:
+                    startup_issue = navigation_issue(exc)
+                    if startup_issue != 'interrupted':
+                        if not interactive:
+                            raise
+                        recovery_kind = startup_issue
+                if recovery_kind:
+                    rendered = show_recovery(page, url, recovery_kind, guard.last_blocked_url)
+                    recovery_redirect_count = guard.counts['blocked_server_redirects']
+                    if on_status:
+                        on_status(recovery_text(recovery_kind, rendered=rendered))
             last_click = 0
             playing_since = None
             previous_frames = []
@@ -179,9 +202,24 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
             next_diagnostics = 0
             diagnostic_phase = None
             js_windows = js_redirects = 0
+            timeout_reported = False
             while not cancel.is_set():
                 if page.is_closed():
                     raise RuntimeError('The source browser was closed. Load again and leave it running during playback.')
+                if interactive and not announced:
+                    if (guard.initial_redirect_blocked and not guard.had_document and
+                            guard.counts['blocked_server_redirects'] != recovery_redirect_count):
+                        recovery_kind = 'redirect-home' if guard.redirect_reason == 'home' else 'redirect'
+                        startup_issue = 'redirect'
+                        rendered = show_recovery(page, url, recovery_kind, guard.last_blocked_url)
+                        recovery_redirect_count = guard.counts['blocked_server_redirects']
+                        if on_status:
+                            on_status(recovery_text(recovery_kind, rendered=rendered))
+                    elif recovery_kind and guard.had_document:
+                        recovery_kind = None
+                        startup_issue = 'none'
+                        if on_status:
+                            on_status(WAITING)
                 browser_relay = bridge if bridge and bridge.ready else mse if mse and mse.ready else None
                 if browser_relay and announced != 'bridge':
                     if not announced:
@@ -223,7 +261,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         was_playing = bool(active_frames)
                         if on_status:
                             on_status('Video is playing — connecting to Game Stream…' if was_playing else
-                                      'Open the source player and press Play. Waiting for video…')
+                                      WAITING)
                     if not active_frames:
                         playing_since = None
                     elif active_frames != previous_frames or playing_since is None:
@@ -255,7 +293,8 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 if ordinary_source and monotonic() - cookie_refresh >= COOKIE_REFRESH_INTERVAL:
                     ordinary_source.cookies = context.cookies()
                     cookie_refresh = monotonic()
-                phase = 'browser' if announced == 'bridge' else 'direct' if announced else 'waiting'
+                phase = ('browser' if announced == 'bridge' else 'direct' if announced else
+                         'blocked' if guard.initial_redirect_blocked else 'waiting')
                 if on_diagnostics and (monotonic() >= next_diagnostics or phase != diagnostic_phase):
                     if announced:
                         # Keep post-handoff redirect counters current without
@@ -283,13 +322,23 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         ts_segments=bridge.next_sequence if bridge else 0,
                         mp4_segments=mse.next_sequence if mse else 0,
                         navigation_scope='game' if guard.game_path else 'site',
+                        waiting_for_user=interactive and not bool(announced), startup_issue=startup_issue,
+                        navigation_block_reason=guard.redirect_reason or 'none',
                         phase=phase))
                     next_diagnostics = monotonic() + 5
                     diagnostic_phase = phase
                 if not announced and monotonic() > deadline:
-                    raise RuntimeError('No supported video detected. In browser mode, press Play and wait for video. '
-                                       'Supported media: HLS and clear MPEG-TS or fragmented MP4 browser playback. '
-                                       'Protected video and unsupported codecs cannot be transferred.')
+                    if not interactive:
+                        raise RuntimeError('No supported video detected. In browser mode, press Play and wait for video. '
+                                           'Supported media: HLS and clear MPEG-TS or fragmented MP4 browser playback. '
+                                           'Protected video and unsupported codecs cannot be transferred.')
+                    if not timeout_reported:
+                        timeout_reported = True
+                        if not recovery_kind:
+                            startup_issue = 'timeout'
+                            if on_status:
+                                on_status('No supported video yet. Browser remains open — press Play, '
+                                          'choose another server there, or Stop / Load another link.')
                 # Never click a playing video: that would pause the source.
                 # Explicit auto_play callers can try Play in visible mode too.
                 if (not visible or auto_play) and not announced and monotonic() - last_click > 5:
@@ -320,7 +369,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                             except Exception:
                                 pass
                     last_click = monotonic()
-                page.wait_for_timeout(500 if announced else 150)
+                page.wait_for_timeout(500 if announced or timeout_reported or recovery_kind else 150)
             if not announced:
                 raise RuntimeError('Cancelled')
         finally:

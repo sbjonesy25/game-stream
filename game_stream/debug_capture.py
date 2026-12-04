@@ -159,7 +159,12 @@ def read_heartbeat(path):
                          'dismissed_dialogs', 'ts_segments', 'mp4_segments',
                          'blocked_game_navigations', 'blocked_server_redirects')
                          if type(resolver.get(key)) is int and 0 <= resolver[key] < 2**53}
-                probe.update({key: resolver[key] for key in ('protection', 'video_seen') if type(resolver.get(key)) is bool})
+                probe.update({key: resolver[key] for key in ('protection', 'video_seen', 'waiting_for_user')
+                              if type(resolver.get(key)) is bool})
+                if resolver.get('startup_issue') in ('none', 'redirect', 'interrupted', 'network', 'certificate', 'timeout'):
+                    probe['startup_issue'] = resolver['startup_issue']
+                if resolver.get('navigation_block_reason') in ('none', 'home', 'other-page', 'external', 'invalid', 'blocked-domain'):
+                    probe['navigation_block_reason'] = resolver['navigation_block_reason']
                 if resolver.get('navigation_scope') in ('game', 'site'):
                     probe['navigation_scope'] = resolver['navigation_scope']
                 if resolver.get('phase') in ('waiting', 'direct', 'browser', 'blocked'):

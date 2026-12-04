@@ -172,3 +172,7 @@ def test_browser_preferences_and_private_resolver_counters(tmp_path):
         blocked_game_navigations=3, blocked_server_redirects=1, location='CANARY', source='CANARY'))]})
     assert read_heartbeat(path)['panes'][0]['resolver'] == dict(phase='blocked', navigation_scope='game',
         blocked_game_navigations=3, blocked_server_redirects=1)
+    write_json(path, {'panes': [dict(number=1,resolver=dict(waiting_for_user=True,startup_issue='redirect',
+        navigation_block_reason='other-page',last_blocked_url='CANARY',raw_error='CANARY'))]})
+    assert read_heartbeat(path)['panes'][0]['resolver'] == dict(waiting_for_user=True,startup_issue='redirect',
+        navigation_block_reason='other-page')

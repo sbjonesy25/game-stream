@@ -77,12 +77,16 @@ class BrowserGuard:
         self.had_document = False
         self.initial_redirect_blocked = False
         self.redirect_reason = None
+        self.last_blocked_url = None  # Memory only; never copied to diagnostics.
         self.counts = dict(blocked_requests=0, blocked_popups=0, blocked_navigations=0,
                            blocked_game_navigations=0, blocked_server_redirects=0, dismissed_dialogs=0)
 
     def navigation_reason(self, url):
         target = origin(url)
         if target is None:
+            return 'invalid'
+        parsed = urlsplit(url)
+        if parsed.username or parsed.password:
             return 'invalid'
         if self.game_path:
             # An HTTP source may upgrade to HTTPS, but never silently downgrade.
@@ -110,6 +114,7 @@ class BrowserGuard:
                 self.counts['blocked_server_redirects'] += 1
                 self.initial_redirect_blocked |= not self.had_document
             self.redirect_reason = reason
+            self.last_blocked_url = url
         return reason
 
     def blocked(self, url, resource_type=''):
@@ -171,12 +176,14 @@ class BrowserGuard:
                     self.counts['blocked_server_redirects'] += 1
                     self.initial_redirect_blocked |= not self.had_document
                     self.redirect_reason = reason
+                    self.last_blocked_url = target
                 if reason:
                     # A 204 cancels document replacement, preserving an existing
                     # player. Failing navigation can display Chromium's error page.
                     command = 'Fetch.fulfillRequest'
                     args.update(responseCode=204, responseHeaders=[
-                        {'name': 'Cache-Control', 'value': 'no-store'}], body='')
+                        {'name': 'Cache-Control', 'value': 'no-store'}] + [
+                        item for item in event.get('responseHeaders', []) if item['name'].lower() == 'set-cookie'], body='')
             refresh = headers.get('refresh', '')
             target = re.search(r';\s*url\s*=\s*[\'\"]?([^\'\"]+)', refresh, re.I)
             if command == 'Fetch.continueRequest' and target:
@@ -224,6 +231,7 @@ class BrowserGuard:
                     response.request.is_navigation_request() and response.request.frame == self.page.main_frame and
                     'html' in response.headers.get('content-type', '').lower()):
                 self.had_document = True
+                self.initial_redirect_blocked = False
                 self.lock(response.url)
         except Exception:
             pass
