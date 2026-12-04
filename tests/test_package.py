@@ -108,8 +108,10 @@ def test_deb_structure_icons_manifest_and_no_root_pip(tmp_path):
         assert 'http' not in (control / script).read_text()
     assert (extracted / 'usr/bin/game-stream').stat().st_mode & 0o111
     assert (extracted / 'usr/bin/game-stream-uninstall').is_file()
+    assert (extracted / 'usr/bin/game-stream-brave-diagnostic').stat().st_mode & 0o111
     assert (extracted / 'usr/share/icons/hicolor/256x256/apps/game-stream.png').is_file()
     package = extracted / 'usr/share/game-stream'
+    assert (package / 'brave_diagnostic.py').read_bytes() == (project / 'game_stream/brave_diagnostic.py').read_bytes()
     manifest, packaged_wheel = bootstrap.read_manifest(package)
     assert packaged_wheel.name == wheel.name
     packaged_wheel.write_bytes(b'tampered')

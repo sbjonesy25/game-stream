@@ -49,7 +49,7 @@ def check():
             for name, path in expected.items():
                 assert archive.read(name) == path.read_bytes(), f'Installer contains stale source: {name}'
             assert not any(n.startswith('streamwall/') for n in archive.namelist())
-        for name in ('bootstrap.py', 'uninstall.py'):
+        for name in ('bootstrap.py', 'uninstall.py', 'brave_diagnostic.py'):
             assert (app / name).read_bytes() == (ROOT / 'game_stream' / name).read_bytes(), f'Stale {name}'
         assert (root / 'usr/share/doc/game-stream/README.md').read_bytes() == (ROOT / 'README.md').read_bytes(), 'Packaged README is stale'
     print(f'Release {version}: installer, uninstaller, source, icon and checksums match')

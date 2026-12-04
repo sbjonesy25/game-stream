@@ -1,6 +1,7 @@
 """Remove owned launchers/runtime; preserve settings unless explicitly purged."""
 import argparse
 import ast
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,7 @@ def purge_debug(dry_run=False):
 
 
 def remove_user_install(purge=False, dry_run=False):
+    remove_brave_diagnostic(purge, dry_run)
     if purge:
         purge_debug(dry_run)
     for path in user_files(purge):
@@ -99,6 +101,57 @@ def remove_user_install(purge=False, dry_run=False):
             pass
 
 
+def remove_brave_diagnostic(purge=False, dry_run=False):
+    # Independent of the app runtime; never inspect or remove normal Brave data.
+    data = xdg('XDG_DATA_HOME', '.local/share') / 'game-stream-brave-diagnostic'
+    reports = xdg('XDG_STATE_HOME', '.local/state') / APP_ID / 'brave-diagnostic'
+    active = False
+    for root in (data, reports) if purge else (data,):
+        lock = None
+        try:
+            if root == reports and active:
+                print('Kept active Brave diagnostic reports.')
+                continue
+            if root.is_symlink() or not root.is_dir():
+                continue
+            fd = os.open(root / '.game-stream-brave-diagnostic.json', os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd) as marker:
+                if json.loads(marker.read(1024)) != {'kind': 'game-stream-brave-diagnostic-v1'}:
+                    continue
+            if root == data:
+                fd = os.open(root / 'diagnostic.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                lock = os.fdopen(fd, 'a')
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    active = True
+                    print('Kept active Brave diagnostic data.')
+                    continue
+                singleton = root / 'profile/SingletonLock'
+                if singleton.is_symlink():
+                    try:
+                        pid = int(os.readlink(singleton).rsplit('-', 1)[1])
+                        os.kill(pid, 0)
+                    except (ValueError, ProcessLookupError, FileNotFoundError):
+                        pass
+                    except PermissionError:
+                        active = True
+                        print('Kept busy Brave diagnostic browser profile.')
+                        continue
+                    else:
+                        active = True
+                        print('Kept active Brave diagnostic browser profile.')
+                        continue
+            print(('Would remove ' if dry_run else 'Removing ') + str(root))
+            if not dry_run:
+                shutil.rmtree(root)
+        except (OSError, ValueError):
+            continue
+        finally:
+            if lock:
+                lock.close()
+
+
 def package_installed():
     if not shutil.which('dpkg-query'):
         return False
@@ -108,7 +161,7 @@ def package_installed():
 
 def main():
     parser = argparse.ArgumentParser(description='Uninstall Game Stream. Close the app first. Settings are kept by default.')
-    parser.add_argument('--purge-user-data', action='store_true', help='Also delete this user\'s preferences, session, game cache and inactive debug captures')
+    parser.add_argument('--purge-user-data', action='store_true', help='Also delete this user\'s preferences, session, game cache, inactive debug captures and Brave diagnostic reports')
     parser.add_argument('--dry-run', action='store_true', help='Print removal actions without changing anything')
     args = parser.parse_args()
     try:
@@ -124,7 +177,7 @@ def main():
         return 1
     print('Game Stream uninstall complete.' if not args.dry_run else 'Dry run complete.')
     if not args.purge_user_data:
-        print('Preferences, saved session, game cache and debug captures kept. Checkout and source .venv are never deleted.')
+        print('Preferences, saved session, game cache, debug captures and Brave diagnostic reports kept. Checkout and source .venv are never deleted.')
     return 0
 
 

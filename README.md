@@ -7,13 +7,82 @@ fragmented MP4 submitted to browser MediaSource, or discover
 ordinary HLS URLs, then VLC plays just the video in the wall.
 The normal viewing window does not embed the source website.
 
+## Diagnose StreamEast loading with native Brave
+
+Version 0.2.13 adds a separate diagnostic tool. It does **not** change the main
+app's Chromium resolver or its protection rules. The reported Brave/Shields
+success needs to be reproduced before integrating a different source browser.
+
+**Start with baseline only.** Close Game Stream and run from this checkout as
+your normal desktop user (these commands also work in tcsh):
+
+```sh
+git pull --ff-only origin main
+./scripts/diagnose-brave.sh 'https://v2.streameast.ga/nfl/kansas-city-chiefs-vs-los-angeles-rams/5'
+```
+
+The helper finds your installed Brave; it does not install a browser. Use
+`--brave /absolute/path/to/brave-browser` if needed. Baseline runs with system
+Python, without app setup or optional Python packages. The `.deb` also installs
+`game-stream-brave-diagnostic`, accepting the same URL/options.
+
+Brave first opens `brave://components` for 30 seconds so native filter updates
+can run. That window closes, then the game opens. Keep **Shields enabled**, press
+Play if needed, watch for about 30 seconds, then close the diagnostic browser.
+The game test stops automatically after 120 seconds; Ctrl+C also stops it.
+Answer the terminal's four yes/no questions. Upload **only the ZIP path printed
+at the end**, not the profile or a HAR. Baseline has no remote debugging,
+Playwright connection, injected scripts, Game Stream ad rules or redirect rules.
+It opens the supplied URL directly with normal Brave startup.
+
+The later stages isolate attachment from capture; run them only after a working
+baseline has been reviewed:
+
+```sh
+./scripts/diagnose-brave.sh 'CURRENT_GAME_URL' --stage observe
+./scripts/diagnose-brave.sh 'CURRENT_GAME_URL' --stage capture
+```
+
+Observe connects to a loopback debugging port after native Brave startup. It
+records document navigation, HTTP redirect status, script navigation initiators,
+cookie counts/block reasons and occasional video state. It follows redirects
+and leaves tabs/popups alone; Shields supplies the browser's filtering.
+Observers for newly opened popups attach after their creation, so their earliest
+requests may be absent. The source tab's observer attaches before its first load.
+Capture additionally installs the existing clear TS/MP4 media hooks before the
+game loads. A successful capture opens a **separate VLC preview**, with the source
+browser muted; `--no-preview` disables that preview. This is a handoff experiment,
+not playback inside the Game Stream window. Observe/capture need the app's Python
+runtime: launch the updated installed app once, close it, then run the helper;
+source installs can use their existing `.venv`. DRM is unsupported.
+
+All stages reuse only `~/.local/share/game-stream-brave-diagnostic/profile`.
+They never attach to or copy your personal Brave profile or the app's Chromium
+profile. Profile cookies/filter state persist between runs. Downloads prompt and
+default to the diagnostic's own downloads folder. Only the helper's child process
+groups are stopped; an active diagnostic profile prevents a concurrent run.
+
+Reports go to `~/.local/state/game-stream/brave-diagnostic/` (XDG overrides apply).
+The ZIP contains only `report.json` and bounded `events.jsonl` (3,000 events/3 MiB).
+There are no cookie values, headers, page bodies, media, browser logs or profiles.
+Document host/path and query **names** remain; query values, credentials and
+fragments are dropped, and common opaque/token path segments are redacted.
+Nested return URLs retain this same routing structure. Reports include your
+yes/no observations and filter-cache sizes; cache presence does **not** prove
+Shields was active. Check the lion icon yourself. Each run creates a fresh report.
+
+Uninstall removes the marked diagnostic profile/downloads/preview data when
+inactive. Reports remain unless `--purge-user-data` is explicit. Ordinary Brave
+data is untouched. Research, test coverage and host-test limits are documented in
+[`validation/brave-diagnostic-0.2.13.md`](validation/brave-diagnostic-0.2.13.md).
+
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.12_amd64.deb](releases/game-stream_0.2.12_amd64.deb)**
+Download **[game-stream_0.2.13_amd64.deb](releases/game-stream_0.2.13_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.12_amd64.deb
+sudo apt install ./game-stream_0.2.13_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -46,7 +115,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.12 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.13 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -756,11 +825,11 @@ For a source checkout:
 ```
 
 Use `--dry-run` to preview. The helper removes this user's app launcher/icons and
-only a marked, app-owned downloaded runtime; if a `.deb` is installed, it asks
+only marked, app-owned downloaded runtime and inactive Brave diagnostic data; if a `.deb` is installed, it asks
 sudo to remove that package too. Preferences, saved sessions, the catalog cache,
 original cookie files, source checkout and source `.venv` are kept by default.
 Add `--purge-user-data` to also remove this user's known configuration/session/
-catalog files. Unrecognized files/directories are preserved. The helper removes
+catalog files and inactive Brave diagnostic reports. Unrecognized files/directories are preserved. The helper removes
 only the Game Stream pin from GNOME favorites, preserving other favorites.
 
 Alternatively, `sudo apt remove game-stream` removes just the system package
@@ -776,7 +845,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.12_amd64.deb
+sudo apt install ./releases/game-stream_0.2.13_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -787,7 +856,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.12.tar.gz`](releases/game-stream-uninstaller_0.2.12.tar.gz)**
+**[`game-stream-uninstaller_0.2.13.tar.gz`](releases/game-stream-uninstaller_0.2.13.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -814,7 +883,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **149 tests passed on Python 3.12 and 3.14** with
+Current development validation: **159 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,
@@ -826,6 +895,11 @@ MediaSource with separate audio/video and no exposed Hls.js object. MP4 tests
 cover malformed boxes, timing, audio/video playlists, pending-player isolation,
 cache bounds and cleanup. These tests establish the supported transfer paths;
 the current live site and native VLC on each Ubuntu host still need host testing.
+Brave diagnostic checks cover native launch arguments, separate-profile ownership,
+process cleanup, report redaction/bounds, active-profile uninstall safety, and
+HTTP/script navigation plus TS capture using system Chromium as a protocol fixture.
+Brave is not installed in the cloud, and the live provider remains blocked by the
+cloud network policy; these checks do not establish live Brave/Shields playback.
 Browser protection tests cover popup/dialog/redirect handling, known-domain
 blocking, transparent player overlays, disabling protection, initial HTTP
 redirects, unchanged media CDN/range requests and private diagnostics. Startup

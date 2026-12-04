@@ -77,8 +77,9 @@ def build(wheel, output):
         text(app / 'app.json', json.dumps(dict(version=version, wheel=wheel.name, sha256=digest)))
         shutil.copy2(ROOT / 'game_stream/bootstrap.py', app / 'bootstrap.py')
         shutil.copy2(ROOT / 'game_stream/uninstall.py', app / 'uninstall.py')
-        for name in ('game-stream', 'game-stream-uninstall'):
-            module = 'bootstrap' if name == 'game-stream' else 'uninstall'
+        shutil.copy2(ROOT / 'game_stream/brave_diagnostic.py', app / 'brave_diagnostic.py')
+        for name, module in (('game-stream', 'bootstrap'), ('game-stream-uninstall', 'uninstall'),
+                             ('game-stream-brave-diagnostic', 'brave_diagnostic')):
             text(stage / 'usr/bin' / name, f'#!/bin/sh\nexec /usr/bin/python3 /usr/share/game-stream/{module}.py "$@"\n', True)
         text(stage / 'usr/share/applications/game-stream.desktop', '''[Desktop Entry]
 Version=1.0

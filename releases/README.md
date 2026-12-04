@@ -1,10 +1,10 @@
 # Ubuntu installer
 
-Download `game-stream_0.2.12_amd64.deb` and `SHA256SUMS` from this directory.
+Download `game-stream_0.2.13_amd64.deb` and `SHA256SUMS` from this directory.
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo apt install ./game-stream_0.2.12_amd64.deb
+sudo apt install ./game-stream_0.2.13_amd64.deb
 ```
 
 Open **Applications → Game Stream**. First launch downloads its private Python
@@ -21,24 +21,24 @@ The package is built from the source in this repository using
 libraries come from apt; Python/browser setup runs as the desktop user. See the
 root README for source installation, preferences and validation limits.
 
-v0.2.12 fixes the session handoff blocked in the supplied screenshot.
-StreamEast's observed SSoHandoff.php, sso-frame.php, login and connect.php routes
-can establish ordinary session cookies before the selected game loads. A session
-landing on home can finish its cookie/SSO work and return to the original game,
-with bounded session hops/returns. Other games, unrelated sites, popups and known
-ads remain blocked. Session-page media is excluded from stream discovery/capture.
-A replacement player after session renewal gets a fresh relay; the old one closes.
-The existing visible-browser recovery/Retry behavior remains available for failures.
-Real Chromium and FFmpeg tests cover cookies, HTTP/script handoffs, anonymous SSO
-messages, embedded playback with audio, session renewal and redirect-loop limits.
-Live provider access is still blocked by the development cloud's network policy.
-See the root README for supported formats and remaining limits.
+v0.2.13 adds `game-stream-brave-diagnostic`, also available from source as
+`scripts/diagnose-brave.sh`. Start with baseline: installed native Brave, a separate
+profile, normal filter updates, no app blocking/capture hooks or debugging port.
+After reviewing the host baseline, observe and capture stages isolate navigation
+logging from media handoff. Capture can open a separate VLC preview. Each run
+produces a bounded, redacted ZIP excluding the profile, cookies and media.
+The main app's playback and filtering behavior is unchanged. Brave must already
+be installed. Cloud checks use local Chromium/FFmpeg fixtures; Brave/Shields and
+live provider playback still need a host test. See the root README for commands
+and `validation/brave-diagnostic-0.2.13.md` for evidence and limits.
+The uninstaller removes inactive marked diagnostic profile data and preserves
+diagnostic reports unless `--purge-user-data` is specified.
 Source, icon, update feed and installer are verified by the release workflow.
 
 ## Standalone uninstall tools
 
 - `uninstall-game-stream.sh`: download and run with `bash uninstall-game-stream.sh`.
-- `game-stream-uninstaller_0.2.12.tar.gz`: the same standalone script with instructions.
+- `game-stream-uninstaller_0.2.13.tar.gz`: the same standalone script with instructions.
 
 Both support `--dry-run` and `--purge-user-data`; run as the normal desktop user
 with the app closed. For a source checkout, `scripts/uninstall-current-setup.sh`
