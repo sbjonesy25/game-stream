@@ -86,11 +86,11 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
         if on_ready:
             on_ready(source)
         return source
-    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout, Error as BrowserError
     from .bridge import BrowserRelay
     from .cmaf import CmafRelay
     from .browser_guard import BrowserGuard
-    guard = BrowserGuard(browser_protection, blocked_hosts)
+    guard = BrowserGuard(browser_protection, blocked_hosts, source_url=url)
     if browser_protection and guard.blocked(url, 'document'):
         raise ValueError('The source is blocked by browser protection. Check Preferences → Browser and reload.')
     cancel = cancel or Event()
@@ -161,6 +161,16 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 page.goto(url, wait_until='domcontentloaded', timeout=30000)
             except BrowserTimeout:
                 pass
+            except BrowserError:
+                if guard.initial_redirect_blocked:
+                    destination = 'its home page' if guard.redirect_reason == 'home' else 'a different page'
+                    if on_diagnostics:
+                        on_diagnostics(dict(guard.counts, protection=browser_protection,
+                                            video_seen=False, phase='blocked', navigation_scope='game' if guard.game_path else 'site'))
+                    raise RuntimeError(f'The website redirected this source to {destination} before providing a player. '
+                        'Game Stream blocked that redirect. The link may be unavailable, expired or require site sign-in. '
+                        'Try another current game/server link; disable Browser protection only if you need ordinary sign-in.') from None
+                raise
             last_click = 0
             playing_since = None
             previous_frames = []
@@ -247,12 +257,32 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                     cookie_refresh = monotonic()
                 phase = 'browser' if announced == 'bridge' else 'direct' if announced else 'waiting'
                 if on_diagnostics and (monotonic() >= next_diagnostics or phase != diagnostic_phase):
+                    if announced:
+                        # Keep post-handoff redirect counters current without
+                        # scanning video geometry or polling the DOM continuously.
+                        frame_windows = frame_redirects = 0
+                        for frame in page.frames:
+                            try:
+                                counters = frame.evaluate('''() => {
+                                    const g=globalThis.__game_stream_guard;
+                                    const count=value=>Number.isSafeInteger(value)&&value>=0?value:0;
+                                    return {windows:count(g?.windows),navigations:count(g?.navigations)};
+                                }''')
+                                if counters:
+                                    frame_windows += counters.get('windows', 0)
+                                    frame_redirects += counters.get('navigations', 0)
+                            except Exception:
+                                pass
+                        js_windows = max(js_windows, frame_windows)
+                        js_redirects = max(js_redirects, frame_redirects)
                     on_diagnostics(dict(guard.counts,
                         blocked_popups=guard.counts['blocked_popups'] + js_windows,
                         blocked_navigations=guard.counts['blocked_navigations'] + js_redirects,
+                        blocked_game_navigations=guard.counts['blocked_game_navigations'] + (js_redirects if guard.game_path else 0),
                         protection=browser_protection, video_seen=seen_video or bool(announced),
                         ts_segments=bridge.next_sequence if bridge else 0,
                         mp4_segments=mse.next_sequence if mse else 0,
+                        navigation_scope='game' if guard.game_path else 'site',
                         phase=phase))
                     next_diagnostics = monotonic() + 5
                     diagnostic_phase = phase

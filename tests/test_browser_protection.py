@@ -168,3 +168,7 @@ def test_browser_preferences_and_private_resolver_counters(tmp_path):
     value = read_heartbeat(path)
     assert value['panes'][0]['resolver'] == dict(blocked_popups=2, phase='waiting', protection=True, video_seen=True)
     assert 'CANARY' not in json.dumps(value)
+    write_json(path, {'panes': [dict(number=1, resolver=dict(phase='blocked', navigation_scope='game',
+        blocked_game_navigations=3, blocked_server_redirects=1, location='CANARY', source='CANARY'))]})
+    assert read_heartbeat(path)['panes'][0]['resolver'] == dict(phase='blocked', navigation_scope='game',
+        blocked_game_navigations=3, blocked_server_redirects=1)

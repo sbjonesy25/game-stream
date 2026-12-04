@@ -9,11 +9,11 @@ The normal viewing window does not embed the source website.
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.9_amd64.deb](releases/game-stream_0.2.9_amd64.deb)**
+Download **[game-stream_0.2.10_amd64.deb](releases/game-stream_0.2.10_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.9_amd64.deb
+sudo apt install ./game-stream_0.2.10_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -46,7 +46,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.9 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.10 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -288,12 +288,18 @@ aspect ratio, so individual panes can still have letterboxing.
   providers may exceed it. Direct HLS URLs are unchanged. Browser changes apply to subsequent loads. Enabling Solo
   audio immediately selects a single audible source.
 - **Browser**: browser protection is enabled by default. It blocks known ad
-  domains, new windows, cross-site page hijacks, common ad overlays and transparent
-  links covering the player. Add additional blocked domains, one per line, without
+  domains, new windows, common ad overlays and transparent links covering the player.
+  Recognized StreamEast event links stay on the selected game: automatic redirects
+  to the home page, other games and other sites are blocked. Numbered server paths
+  such as `/3` for that same event remain available. HTTP redirect responses and
+  Refresh headers are checked before document replacement, alongside script,
+  meta-refresh, form and history navigation. Embedded players may still navigate
+  between their own media/CDN origins. Add blocked domains, one per line, without
   URLs or paths. Changes apply on the next Load. If ordinary sign-in or a player
   requires a blocked navigation, disable protection and reload that pane.
   Extra windows and downloads are still closed. This does not remove every ad,
   including ads inserted into the video itself.
+
 - **Appearance**: **Default** (original colors), **Light** (near 0.9 gray), or
   **Dark** (near 0.1 gray/black), audio border, overlay visibility/duration/opacity and button
   text size. Overlays default to **85% opacity**; choose **25–100%**. Button text
@@ -319,6 +325,14 @@ aspect ratio, so individual panes can still have letterboxing.
   Disabling recording stops the sampler; existing reports remain until cleared.
 - **Updates**: **Save & check for updates…** saves your edits, closes Preferences,
   checks the repository, then offers installation if a newer package exists.
+
+If the website responds to the initial game request with an HTTP redirect away
+before supplying any player, the app reports that directly. Blocking a redirect
+cannot create a stream for an expired/unavailable link or satisfy a site login.
+Use another current event/server URL, or temporarily turn protection off and
+reload if you need ordinary sign-in. Protection changes apply on the next Load.
+An already-loaded player is preserved when a subsequent HTTP redirect is blocked;
+the app does not repeatedly reload the source page.
 
 The toolbar now holds Preferences, Layout (with three panes), pane count and
 fullscreen. Show browser/Solo audio are in Playback; the App and cookie buttons
@@ -658,6 +672,14 @@ preloading can finish before Play without losing the handoff. Queue retries stop
 when empty. The largest visible video is preferred over small background players.
 Diagnostics include numeric popup/request/redirect counters, video detection and
 handoff phase, without recording browsing URLs or cookies.
+Game-page and HTTP-redirect counters remain current after browser handoff.
+
+Chromium remains the managed source browser. Keeping its engine preserves player
+compatibility and the existing media bridges; the new navigation controls run
+before page scripts and at the browser response layer. A second browser engine
+would add maintenance and memory use. Research references, adversarial test
+coverage and the live-site access limitation are documented in
+[`validation/browser-navigation-0.2.10.md`](validation/browser-navigation-0.2.10.md).
 
 DRM/EME media is skipped. WebM SourceBuffers, MediaSource instances created
 entirely inside a worker, and codecs unsupported by native VLC are not covered.
@@ -720,7 +742,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.9_amd64.deb
+sudo apt install ./releases/game-stream_0.2.10_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -731,7 +753,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.9.tar.gz`](releases/game-stream-uninstaller_0.2.9.tar.gz)**
+**[`game-stream-uninstaller_0.2.10.tar.gz`](releases/game-stream-uninstaller_0.2.10.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -758,7 +780,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **117 tests passed on Python 3.12 and 3.14** with
+Current development validation: **135 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,

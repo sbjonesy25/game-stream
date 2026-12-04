@@ -1,10 +1,10 @@
 # Ubuntu installer
 
-Download `game-stream_0.2.9_amd64.deb` and `SHA256SUMS` from this directory.
+Download `game-stream_0.2.10_amd64.deb` and `SHA256SUMS` from this directory.
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo apt install ./game-stream_0.2.9_amd64.deb
+sudo apt install ./game-stream_0.2.10_amd64.deb
 ```
 
 Open **Applications → Game Stream**. First launch downloads its private Python
@@ -21,22 +21,24 @@ The package is built from the source in this repository using
 libraries come from apt; Python/browser setup runs as the desktop user. See the
 root README for source installation, preferences and validation limits.
 
-v0.2.9 adds source-browser protection against popups, known ad hosts, cross-site
-page hijacks and common/transparent player overlays. Preferences > Browser allows
-disabling protection or adding blocked domains; changes apply on the next Load.
-Early hooks and bounded startup queues capture autoplay bursts and MP4 media
-preloaded before Play. Playing video is detected without clicking it again.
-The browser remains Chromium and native VLC remains the application player.
-Debug captures include private numeric protection and handoff counters.
-Real Chromium/Clappr playback and FFmpeg video/audio decoding are regression-tested,
-along with popup/overlay handling and unchanged media CDN requests.
+v0.2.10 keeps recognized StreamEast event links on the selected game, including
+blocking redirects back to the same site's home page. Numbered game servers and
+embedded player/CDN navigation remain available. Chromium checks HTTP redirects
+and Refresh headers before replacing the player; script, form, meta-refresh and
+history navigation are protected too. The observed popunder initialization API
+is suppressed. Initial server redirects without a player produce a specific error
+instead of a reload loop. Preferences > Browser controls protection and blocked
+domains; changes apply on the next Load. Post-handoff debug counters stay current.
+The source browser remains Chromium and native VLC plays the application video.
+Local browser/HTTP regression tests cover the three supplied URL shapes; live
+provider access is blocked by the development environment's network policy.
 See the root README for supported formats and remaining limits.
 Source, icon, update feed and installer are verified by the release workflow.
 
 ## Standalone uninstall tools
 
 - `uninstall-game-stream.sh`: download and run with `bash uninstall-game-stream.sh`.
-- `game-stream-uninstaller_0.2.9.tar.gz`: the same standalone script with instructions.
+- `game-stream-uninstaller_0.2.10.tar.gz`: the same standalone script with instructions.
 
 Both support `--dry-run` and `--purge-user-data`; run as the normal desktop user
 with the app closed. For a source checkout, `scripts/uninstall-current-setup.sh`

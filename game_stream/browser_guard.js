@@ -3,41 +3,93 @@
 (() => {
     if (globalThis.__game_stream_guard) return;
     const stats = globalThis.__game_stream_guard = {windows: 0, navigations: 0};
+    const policy = globalThis.__game_stream_navigation_policy || {};
+    const topLevel = window === window.top;
+    function allowedTop(url) {
+        const target = new URL(url,location.href);
+        const requested = policy.source_origin || location.origin;
+        const expected = requested.startsWith('http://') && location.origin === requested.replace(/^http:/,'https:')
+            ? location.origin : requested;
+        const upgraded = expected.startsWith('http://') && target.origin === expected.replace(/^http:/,'https:');
+        if (target.origin !== expected && !upgraded) return false;
+        if (policy.game_path) {
+            const path = decodeURIComponent(target.pathname).replace(/\/+$/,'');
+            const tail = path.slice(policy.game_path.length);
+            if (!path.startsWith(policy.game_path) || (tail && !/^\/[1-9][0-9]{0,2}$/.test(tail))) return false;
+        }
+        for (const key of ['url','u','target','redirect','redirect_url','destination']) {
+            const value = target.searchParams.get(key);
+            if (!value || !/^(https?:|\/)/i.test(value)) continue;
+            const next = new URL(value,target);
+            if (next.origin !== expected) return false;
+            if (policy.game_path && next.pathname.replace(/\/+$/,'') !== policy.game_path &&
+                !new RegExp('^' + policy.game_path + '/[1-9][0-9]{0,2}/?$').test(next.pathname)) return false;
+        }
+        return true;
+    }
     const noWindow = () => {stats.windows++; return null;};
     try {
         Object.defineProperty(window, 'open', {configurable: true, get: () => noWindow, set: () => {}});
     } catch (_) {window.open = noWindow;}
     window.focus = () => {};
     window.blur = () => {};
+    window.close = () => {};
+    window.print = () => {};
+    if (policy.provider) {
+        // The supplied HTML initializes aclib.runPop. Neutralize that popup API
+        // before it installs click handlers; leave player APIs and cookies alone.
+        const quiet = () => {};
+        let library = {};
+        const protect = value => {
+            if (!value || !['object','function'].includes(typeof value)) return;
+            for (const key of ['runPop','runPopunder']) {
+                try {Object.defineProperty(value,key,{configurable:false,get:()=>quiet,set:()=>{}});} catch (_) {}
+            }
+        };
+        protect(library);
+        try {Object.defineProperty(window,'aclib',{configurable:false,get:()=>library,
+            set(value){if (value && ['object','function'].includes(typeof value)) {protect(value);library=value;}}});} catch (_) {}
+    }
     if (globalThis.Notification) {
         try {Notification.requestPermission = () => Promise.resolve('denied');} catch (_) {}
     }
-    // Cancel before a cross-site ad navigation can replace the source document.
-    if (globalThis.navigation && /^https?:$/.test(location.protocol)) {
+    // Cancel before even a same-site home redirect replaces the selected game.
+    // Child frames can still navigate between player/CDN origins.
+    if (topLevel && globalThis.navigation && /^https?:$/.test(location.protocol)) {
         navigation.addEventListener('navigate', event => {
             if (!event.cancelable) return;
             try {
-                const target = new URL(event.destination.url, location.href);
-                let external = target.origin !== location.origin;
-                for (const key of ['url', 'u', 'target', 'redirect', 'redirect_url', 'destination']) {
-                    const value = target.searchParams.get(key);
-                    if (value && /^https?:\/\//i.test(value) && new URL(value).origin !== location.origin) external = true;
-                }
-                if (external) {event.preventDefault(); stats.navigations++;}
+                if (!allowedTop(event.destination.url)) {event.preventDefault(); stats.navigations++;}
             } catch (_) {}
         });
+    }
+    if (topLevel && policy.game_path) {
+        for (const method of ['pushState','replaceState']) {
+            const original = history[method];
+            history[method] = function(state,title,url) {
+                if (url != null && !allowedTop(url)) {stats.navigations++; return;}
+                return original.apply(this,arguments);
+            };
+        }
     }
     document.addEventListener('click', event => {
         const link = event.target?.closest?.('a');
         const target = link?.getAttribute('target')?.toLowerCase();
-        if (link && (link.hasAttribute('download') || (target && !['_self', '_top', '_parent'].includes(target)))) {
+        const namedFrame = target && [...document.querySelectorAll('iframe[name],frame[name]')].some(frame=>frame.name.toLowerCase() === target);
+        if (link && (link.hasAttribute('download') || (target && !['_self', '_top', '_parent'].includes(target) && !namedFrame))) {
             // Keep player click handlers running, but suppress new-tab navigation.
             event.preventDefault(); stats.windows++;
+        } else if (link && ((topLevel && !namedFrame) || target === '_top')) {
+            try {if (!allowedTop(link.href)) {event.preventDefault(); stats.navigations++;}} catch (_) {}
         }
     }, true);
     document.addEventListener('submit', event => {
         const target = event.target?.getAttribute?.('target')?.toLowerCase();
-        if (target && !['_self', '_top', '_parent'].includes(target)) {event.preventDefault(); stats.windows++;}
+        const namedFrame = target && [...document.querySelectorAll('iframe[name],frame[name]')].some(frame=>frame.name.toLowerCase() === target);
+        if (target && !['_self', '_top', '_parent'].includes(target) && !namedFrame) {event.preventDefault(); stats.windows++;}
+        else if ((topLevel && !namedFrame) || target === '_top') {
+            try {if (!allowedTop(event.target.action)) {event.preventDefault(); stats.navigations++;}} catch (_) {}
+        }
     }, true);
     const style = document.createElement('style');
     style.textContent = '.ad-overlay,.ads-overlay,.popunder-overlay,[data-ad-slot],ins.adsbygoogle,' +
@@ -50,12 +102,17 @@
     let tidyTimer = null;
     function tidy() {
         tidyTimer = null;
+        if (topLevel) for (const meta of document.querySelectorAll('meta[http-equiv]')) {
+            if (meta.httpEquiv.toLowerCase() !== 'refresh') continue;
+            const target = meta.content.match(/;\s*url\s*=\s*['"]?([^'"]+)/i)?.[1]?.trim();
+            try {if (target && !allowedTop(target)) {meta.remove(); stats.navigations++;}} catch (_) {}
+        }
         const surfaces = [...document.querySelectorAll('video,iframe')].map(node => node.getBoundingClientRect())
             .filter(rect => rect.width > 1 && rect.height > 1).sort((a,b) => b.width*b.height - a.width*a.height);
         const surface = surfaces[0];
         if (!surface) return;
-        for (const link of [...document.querySelectorAll('a[target]')].slice(0,128)) {
-            if (link.querySelector('video,iframe') || ['_self','_top','_parent'].includes(link.target.toLowerCase())) continue;
+        for (const link of [...document.querySelectorAll('a[href]')].slice(0,128)) {
+            if (link.querySelector('video,iframe')) continue;
             let external = false;
             try {external = new URL(link.href,location.href).origin !== location.origin;} catch (_) {}
             if (!external) continue;
@@ -71,7 +128,7 @@
     function schedule() {if (tidyTimer === null) tidyTimer = setTimeout(tidy,100);}
     new MutationObserver(records => {
         if (records.some(record => [...record.addedNodes].some(node => node.nodeType === 1 &&
-            (node.matches('a,video,iframe') || node.querySelector('a,video,iframe'))))) schedule();
+            (node.matches('a,video,iframe,meta') || node.querySelector('a,video,iframe,meta'))))) schedule();
     }).observe(document,{childList:true,subtree:true});
     for (const event of ['DOMContentLoaded','loadedmetadata','playing']) document.addEventListener(event,schedule,true);
     schedule();

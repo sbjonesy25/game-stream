@@ -48,11 +48,13 @@ class PreferencesDialog(QDialog):
         self.quality.setCurrentIndex(self.quality.findData(current['browser_max_height']))
         self.quality.setToolTip('Applies to new browser bridge loads when the provider offers multiple qualities. Direct HLS is unchanged.')
         playback_form.addRow('Browser source quality', self.quality)
-        self.protection = QCheckBox('Block known ads and keep the source page on its site')
+        self.protection = QCheckBox('Block known ads and keep the selected game open')
         self.protection.setChecked(current['browser_protection'])
         browser_form.addRow('Browser protection', self.protection)
         browser_hint = QLabel('Protection blocks extra windows, known ad/trackers, common ad overlays, '
-            'and cross-site page redirects. Video that starts automatically is detected without another Play click. '
+            'and redirects away from the selected game, including redirects to the home page. '
+            'Numbered servers for that game and embedded player navigation remain available. '
+            'Video that starts automatically is detected without another Play click. '
             'Changes apply the next time you load a source. Turn protection off and reload if a site needs '
             'cross-site sign-in or a player is blocked. Extra browser windows and downloads are always closed.')
         browser_hint.setWordWrap(True)

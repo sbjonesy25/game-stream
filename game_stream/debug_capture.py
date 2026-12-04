@@ -156,10 +156,13 @@ def read_heartbeat(path):
             resolver = pane.get('resolver')
             if isinstance(resolver, dict):
                 probe = {key: resolver[key] for key in ('blocked_requests', 'blocked_popups', 'blocked_navigations',
-                         'dismissed_dialogs', 'ts_segments', 'mp4_segments')
+                         'dismissed_dialogs', 'ts_segments', 'mp4_segments',
+                         'blocked_game_navigations', 'blocked_server_redirects')
                          if type(resolver.get(key)) is int and 0 <= resolver[key] < 2**53}
                 probe.update({key: resolver[key] for key in ('protection', 'video_seen') if type(resolver.get(key)) is bool})
-                if resolver.get('phase') in ('waiting', 'direct', 'browser'):
+                if resolver.get('navigation_scope') in ('game', 'site'):
+                    probe['navigation_scope'] = resolver['navigation_scope']
+                if resolver.get('phase') in ('waiting', 'direct', 'browser', 'blocked'):
                     probe['phase'] = resolver['phase']
                 row['resolver'] = probe
             result['panes'].append(row)
