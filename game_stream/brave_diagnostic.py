@@ -35,7 +35,16 @@ def xdg(name, fallback):
     return value if value.is_absolute() else Path.home() / fallback
 
 
-def data_root():
+def is_snap_launcher(executable):
+    launcher = Path(executable).absolute()
+    return launcher.parent == Path('/snap/bin') or launcher.resolve().name in ('snap', 'snapd')
+
+
+def data_root(executable=None):
+    if executable and is_snap_launcher(executable):
+        # Snap's home interface excludes ~/.local/share. Keep the diagnostic
+        # separate from Brave's personal profile, inside its writable common data.
+        return Path.home() / 'snap/brave/common/game-stream-brave-diagnostic'
     return xdg('XDG_DATA_HOME', '.local/share') / 'game-stream-brave-diagnostic'
 
 
@@ -237,7 +246,9 @@ def find_brave(explicit=None):
     match = re.search(r'Brave(?: Browser)?\s+(\d+(?:\.\d+){1,4})', result.stdout)
     if result.returncode or not match:
         raise DiagnosticError('The selected executable did not identify itself as Brave.')
-    return str(Path(executable).resolve()), match[1]
+    # Snap dispatches by the launcher name: resolving /snap/bin/brave to
+    # snap/snapd turns the following browser launch into an invalid Snap command.
+    return str(Path(executable).absolute()), match[1]
 
 
 def browser_command(executable, profile, url, port=None, capture=False):
@@ -503,6 +514,9 @@ class Capture:
             print('Media reached the diagnostic relay.', flush=True)
             vlc = shutil.which('vlc') if self.preview_enabled else None
             if vlc:
+                # VLC remains outside Snap; mark its separate diagnostic data
+                # even when the browser profile lives under ~/snap/brave/common.
+                prepare_root(data_root())
                 preview_root = data_root() / 'vlc-preview'
                 if preview_root.is_symlink():
                     raise DiagnosticError('The diagnostic preview directory must not be linked.')
@@ -643,19 +657,23 @@ def main(arguments=None):
         parser.error('Run this as your desktop user, without sudo.')
     report = lock = process = None
     status = 'error'
+    phase = 'setup'
+    game_launched = False
     try:
         if args.stage != 'baseline' and Path(__file__).parent.name == 'game_stream' and not __package__:
             sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         ensure_runtime(args.stage, arguments)
         executable, version = find_brave(args.brave)
-        lock, profile = lock_profile(data_root())
+        lock, profile = lock_profile(data_root(executable))
         report = Report(report_root(), args.stage, args.url)
         report.summary['brave_version'] = version
+        report.summary['launcher_type'] = 'snap' if is_snap_launcher(executable) else 'native'
         port = None if args.stage == 'baseline' else free_debug_port()
         report.summary['remote_observer'] = port is not None
         print('Using the separate Game Stream Brave diagnostic profile; normal Brave data is not used.', flush=True)
         # Warm up without automation, then close that window before the source
         # run. Components can update; no Playwright launch defaults are used.
+        phase = 'warmup'
         process = start_browser(browser_command(executable, profile, 'brave://components'))
         warmup(process, args.warmup_seconds)
         stop_process(process)
@@ -663,13 +681,17 @@ def main(arguments=None):
         report.summary['filters_before'] = filter_evidence(profile)
         print('Keep Shields on. Start the game video. Close the diagnostic browser when finished, or press Ctrl+C here.', flush=True)
         print(f'This stage ends after at most {args.seconds} seconds.', flush=True)
+        phase = 'source'
         process = start_browser(browser_command(executable, profile,
             args.url if args.stage == 'baseline' else 'about:blank', port, args.stage == 'capture'))
+        game_launched = True
         if args.stage == 'baseline':
             # No CDP connection, Playwright flags, injection or request policy.
             deadline = monotonic() + args.seconds
             while process.poll() is None and monotonic() < deadline:
                 sleep(.2)
+            if process.poll() not in (None, 0):
+                raise DiagnosticError('The diagnostic Brave process exited with an error while opening the game.')
         else:
             run_observed(process, port, args.url, report, args.stage, args.seconds, not args.no_preview)
         status = 'completed'
@@ -677,16 +699,21 @@ def main(arguments=None):
         status = 'stopped'
     except Exception as error:
         if report:
-            report.add('diagnostic_error', category=type(error).__name__)
+            report.add('diagnostic_error', category=type(error).__name__, phase=phase,
+                       browser_exit_code=process.poll() if process else None)
         if isinstance(error, DiagnosticError):
             print(str(error), file=sys.stderr)
         else:
-            print('The diagnostic could not finish. Its report records a redacted error category.', file=sys.stderr)
+            detail = 'Its report records a redacted error category.' if report else 'No report was created.'
+            print('The diagnostic could not finish. ' + detail, file=sys.stderr)
     finally:
+        if report:
+            report.summary.update(last_phase=phase, game_launch_attempted=game_launched,
+                                  browser_exit_code=process.poll() if process else None)
         stop_process(process)
         if report:
             report.summary['filters_after'] = filter_evidence(profile)
-            report.summary['observations'] = observations()
+            report.summary['observations'] = observations() if game_launched and status != 'error' else {}
             archive = report.finish(status)
             print('Upload this report ZIP (the profile is excluded):\n' + str(archive), flush=True)
         if lock:

@@ -9,7 +9,8 @@ The normal viewing window does not embed the source website.
 
 ## Diagnose StreamEast loading with native Brave
 
-Version 0.2.13 adds a separate diagnostic tool. It does **not** change the main
+Version 0.2.14 fixes Snap launcher/profile support in the separate diagnostic
+tool. It does **not** change the main
 app's Chromium resolver or its protection rules. The reported Brave/Shields
 success needs to be reproduced before integrating a different source browser.
 
@@ -25,6 +26,8 @@ The helper finds your installed Brave; it does not install a browser. Use
 `--brave /absolute/path/to/brave-browser` if needed. Baseline runs with system
 Python, without app setup or optional Python packages. The `.deb` also installs
 `game-stream-brave-diagnostic`, accepting the same URL/options.
+The app's ordinary **Load** button uses its existing Chromium resolver; start
+this diagnostic from the terminal command above to obtain its ZIP.
 
 Brave first opens `brave://components` for 30 seconds so native filter updates
 can run. That window closes, then the game opens. Keep **Shields enabled**, press
@@ -56,7 +59,12 @@ not playback inside the Game Stream window. Observe/capture need the app's Pytho
 runtime: launch the updated installed app once, close it, then run the helper;
 source installs can use their existing `.venv`. DRM is unsupported.
 
-All stages reuse only `~/.local/share/game-stream-brave-diagnostic/profile`.
+Native Brave uses `~/.local/share/game-stream-brave-diagnostic/profile` (XDG
+overrides apply). Snap Brave uses
+`~/snap/brave/common/game-stream-brave-diagnostic/profile` so Snap can access its
+own diagnostic profile. The `/snap/bin/brave` launcher is preserved rather than
+following its symlink to Snap's dispatcher. VLC preview data stays under the
+marked native diagnostic data directory.
 They never attach to or copy your personal Brave profile or the app's Chromium
 profile. Profile cookies/filter state persist between runs. Downloads prompt and
 default to the diagnostic's own downloads folder. Only the helper's child process
@@ -70,19 +78,24 @@ fragments are dropped, and common opaque/token path segments are redacted.
 Nested return URLs retain this same routing structure. Reports include your
 yes/no observations and filter-cache sizes; cache presence does **not** prove
 Shields was active. Check the lion icon yourself. Each run creates a fresh report.
+If startup fails, the report records the last phase, whether the game process
+was launched, and the browser exit code when available. Failed runs skip the
+playback questions; they do not establish whether Shields or the player worked.
 
 Uninstall removes the marked diagnostic profile/downloads/preview data when
 inactive. Reports remain unless `--purge-user-data` is explicit. Ordinary Brave
 data is untouched. Research, test coverage and host-test limits are documented in
 [`validation/brave-diagnostic-0.2.13.md`](validation/brave-diagnostic-0.2.13.md).
+The Snap startup regression is documented in
+[`validation/brave-snap-0.2.14.md`](validation/brave-snap-0.2.14.md).
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.13_amd64.deb](releases/game-stream_0.2.13_amd64.deb)**
+Download **[game-stream_0.2.14_amd64.deb](releases/game-stream_0.2.14_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.13_amd64.deb
+sudo apt install ./game-stream_0.2.14_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -115,7 +128,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.13 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.14 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -845,7 +858,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.13_amd64.deb
+sudo apt install ./releases/game-stream_0.2.14_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -856,7 +869,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.13.tar.gz`](releases/game-stream-uninstaller_0.2.13.tar.gz)**
+**[`game-stream-uninstaller_0.2.14.tar.gz`](releases/game-stream-uninstaller_0.2.14.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -883,7 +896,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **159 tests passed on Python 3.12 and 3.14** with
+Current development validation: **163 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,

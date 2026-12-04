@@ -104,9 +104,11 @@ def remove_user_install(purge=False, dry_run=False):
 def remove_brave_diagnostic(purge=False, dry_run=False):
     # Independent of the app runtime; never inspect or remove normal Brave data.
     data = xdg('XDG_DATA_HOME', '.local/share') / 'game-stream-brave-diagnostic'
+    snap_data = Path.home() / 'snap/brave/common/game-stream-brave-diagnostic'
+    data_roots = tuple(dict.fromkeys((data, snap_data)))
     reports = xdg('XDG_STATE_HOME', '.local/state') / APP_ID / 'brave-diagnostic'
     active = False
-    for root in (data, reports) if purge else (data,):
+    for root in (*data_roots, reports) if purge else data_roots:
         lock = None
         try:
             if root == reports and active:
@@ -118,7 +120,7 @@ def remove_brave_diagnostic(purge=False, dry_run=False):
             with os.fdopen(fd) as marker:
                 if json.loads(marker.read(1024)) != {'kind': 'game-stream-brave-diagnostic-v1'}:
                     continue
-            if root == data:
+            if root in data_roots:
                 fd = os.open(root / 'diagnostic.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
                 lock = os.fdopen(fd, 'a')
                 try:

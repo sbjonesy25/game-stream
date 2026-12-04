@@ -96,15 +96,26 @@ def test_profile_refuses_unowned_linked_busy_and_personal_data(tmp_path):
     assert (personal/'Cookies').read_text()=='keep'
 
 
-def test_baseline_native_process_and_report_without_playwright(tmp_path,monkeypatch):
-    browser=tmp_path/'fake-brave';commands=tmp_path/'commands.jsonl'
-    browser.write_text('#!'+sys.executable+'\n'+'''import json,sys,time
+@pytest.mark.parametrize('launcher',['native','snap'])
+def test_baseline_native_process_and_report_without_playwright(tmp_path,monkeypatch,launcher):
+    fake_home=tmp_path/'home';fake_home.mkdir()
+    monkeypatch.setattr(Path,'home',lambda:fake_home)
+    commands=tmp_path/'commands.jsonl'
+    target=tmp_path/('snapd' if launcher=='snap' else 'fake-brave')
+    browser=tmp_path/'brave' if launcher=='snap' else target
+    expected_root=(fake_home/'snap/brave/common/game-stream-brave-diagnostic' if launcher=='snap' else tmp_path/'data/game-stream-brave-diagnostic')
+    target.write_text('#!'+sys.executable+'\n'+'''import json,sys,time
+from pathlib import Path
+# A Snap-like dispatcher must be invoked through its brave alias, never snapd.
+if Path(sys.argv[0]).name=='snapd':sys.exit(23)
 if '--version' in sys.argv:
  print('Brave Browser 143.1.85.100');sys.exit(0)
+assert '--user-data-dir=' + '''+repr(str(expected_root/'profile'))+''' in sys.argv
 with open('''+repr(str(commands))+''','a') as stream:stream.write(json.dumps(sys.argv[1:])+'\\n')
 time.sleep(.3 if any(x.startswith('https://') for x in sys.argv) else 60)
 ''')
-    browser.chmod(0o755)
+    target.chmod(0o755)
+    if launcher=='snap':browser.symlink_to(target)
     monkeypatch.setenv('XDG_DATA_HOME',str(tmp_path/'data'))
     monkeypatch.setenv('XDG_STATE_HOME',str(tmp_path/'state'))
     monkeypatch.setattr(diagnostic.os,'geteuid',lambda:1000)
@@ -112,6 +123,9 @@ time.sleep(.3 if any(x.startswith('https://') for x in sys.argv) else 60)
     assert diagnostic.main([GAME+'?token=CANARY','--brave',str(browser),'--warmup-seconds','0','--seconds','15'])==0
     summary=json.loads(next((tmp_path/'state').rglob('report.json')).read_text())
     assert summary['stage']=='baseline' and not summary['remote_observer'] and not summary['capture_hooks']
+    assert summary['status']=='completed' and summary['launcher_type']==launcher
+    assert summary['last_phase']=='source' and summary['game_launch_attempted']
+    assert (expected_root/'profile/Default/Preferences').is_file()
     assert summary['observations']['video_played']
     assert not summary['shields_automatically_verified']
     rows=[json.loads(line) for line in commands.read_text().splitlines()]
@@ -122,12 +136,43 @@ time.sleep(.3 if any(x.startswith('https://') for x in sys.argv) else 60)
     assert 'CANARY' not in json.dumps(summary)
 
 
-def test_uninstaller_keeps_active_profile_and_reports_then_removes_owned_only(tmp_path,monkeypatch):
+@pytest.mark.parametrize('failed_phase',['warmup','source'])
+def test_browser_startup_failure_records_phase_and_exit_code_without_false_observations(tmp_path,monkeypatch,failed_phase):
+    browser=tmp_path/'fake-brave'
+    browser.write_text('#!'+sys.executable+'\n'+'''import sys,time
+if '--version' in sys.argv:
+ print('Brave Browser 143.1.85.100');sys.exit(0)
+if '''+repr(failed_phase)+'''=='warmup' or any(x.startswith('https://') for x in sys.argv):sys.exit(23)
+time.sleep(60)
+''')
+    browser.chmod(0o755)
     monkeypatch.setenv('XDG_DATA_HOME',str(tmp_path/'data'))
     monkeypatch.setenv('XDG_STATE_HOME',str(tmp_path/'state'))
-    root=diagnostic.data_root();reports=diagnostic.report_root()
+    monkeypatch.setattr(diagnostic.os,'geteuid',lambda:1000)
+    def must_not_ask():raise AssertionError('Failed startup must not ask whether the video played')
+    monkeypatch.setattr(diagnostic,'observations',must_not_ask)
+    assert diagnostic.main([GAME+'?token=CANARY','--brave',str(browser),'--warmup-seconds','1','--seconds','15'])==1
+    report=next((tmp_path/'state').rglob('report.json'))
+    summary=json.loads(report.read_text())
+    assert summary['status']=='error' and summary['last_phase']==failed_phase
+    assert summary['game_launch_attempted']==(failed_phase=='source')
+    assert summary['browser_exit_code']==23 and summary['observations']=={}
+    event=json.loads((report.parent/'events.jsonl').read_text())
+    assert event['phase']==failed_phase and event['browser_exit_code']==23
+    assert 'CANARY' not in report.read_text()
+
+
+@pytest.mark.parametrize('launcher',['native','snap'])
+def test_uninstaller_keeps_active_profile_and_reports_then_removes_owned_only(tmp_path,monkeypatch,launcher):
+    fake_home=tmp_path/'home';fake_home.mkdir()
+    monkeypatch.setattr(Path,'home',lambda:fake_home)
+    monkeypatch.setenv('XDG_DATA_HOME',str(tmp_path/'data'))
+    monkeypatch.setenv('XDG_STATE_HOME',str(tmp_path/'state'))
+    root=diagnostic.data_root('/snap/bin/brave' if launcher=='snap' else None);reports=diagnostic.report_root()
     lock,profile=diagnostic.lock_profile(root);diagnostic.prepare_root(reports)
-    personal=tmp_path/'data/BraveSoftware';personal.mkdir();(personal/'keep').write_text('keep')
+    personal=tmp_path/'data/BraveSoftware';personal.mkdir(parents=True);(personal/'keep').write_text('keep')
+    snap_personal=fake_home/'snap/brave/common/.config/BraveSoftware'
+    snap_personal.mkdir(parents=True);(snap_personal/'Cookies').write_text('keep')
     try:
         uninstall.remove_brave_diagnostic(purge=True)
         assert root.exists() and reports.exists()
@@ -138,6 +183,7 @@ def test_uninstaller_keeps_active_profile_and_reports_then_removes_owned_only(tm
     assert not root.exists() and reports.exists()
     uninstall.remove_brave_diagnostic(purge=True)
     assert not reports.exists() and (personal/'keep').exists()
+    assert (snap_personal/'Cookies').read_text()=='keep'
 
 
 def test_stop_terminates_only_owned_process_group():
