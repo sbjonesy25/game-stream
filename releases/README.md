@@ -1,10 +1,10 @@
 # Ubuntu installer
 
-Download `game-stream_0.2.11_amd64.deb` and `SHA256SUMS` from this directory.
+Download `game-stream_0.2.12_amd64.deb` and `SHA256SUMS` from this directory.
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo apt install ./game-stream_0.2.11_amd64.deb
+sudo apt install ./game-stream_0.2.12_amd64.deb
 ```
 
 Open **Applications → Game Stream**. First launch downloads its private Python
@@ -21,24 +21,24 @@ The package is built from the source in this repository using
 libraries come from apt; Python/browser setup runs as the desktop user. See the
 root README for source installation, preferences and validation limits.
 
-v0.2.11 fixes the immediate browser close after a blocked startup redirect.
-With Show browser enabled, Chromium stays open with a local recovery page and
-Retry source button. The blocked hostname/path is shown with query values hidden.
-Retry keeps the browser context and cookies; it does not bypass redirect protection
-or TLS checks. Early allowed navigation, startup network/certificate errors and
-late Play clicks no longer end visible-browser resolution immediately. Load stays
-available to replace a waiting source, with serialized teardown of its old browser.
-No automatic source retry is added. Stop and app shutdown still close the browser.
-Headless/noninteractive resolution retains its timeout/error behavior.
-Local browser tests cover recovery, cookie retention, handoff and cleanup; the
-development environment still blocks live provider access.
+v0.2.12 fixes the session handoff blocked in the supplied screenshot.
+StreamEast's observed SSoHandoff.php, sso-frame.php, login and connect.php routes
+can establish ordinary session cookies before the selected game loads. A session
+landing on home can finish its cookie/SSO work and return to the original game,
+with bounded session hops/returns. Other games, unrelated sites, popups and known
+ads remain blocked. Session-page media is excluded from stream discovery/capture.
+A replacement player after session renewal gets a fresh relay; the old one closes.
+The existing visible-browser recovery/Retry behavior remains available for failures.
+Real Chromium and FFmpeg tests cover cookies, HTTP/script handoffs, anonymous SSO
+messages, embedded playback with audio, session renewal and redirect-loop limits.
+Live provider access is still blocked by the development cloud's network policy.
 See the root README for supported formats and remaining limits.
 Source, icon, update feed and installer are verified by the release workflow.
 
 ## Standalone uninstall tools
 
 - `uninstall-game-stream.sh`: download and run with `bash uninstall-game-stream.sh`.
-- `game-stream-uninstaller_0.2.11.tar.gz`: the same standalone script with instructions.
+- `game-stream-uninstaller_0.2.12.tar.gz`: the same standalone script with instructions.
 
 Both support `--dry-run` and `--purge-user-data`; run as the normal desktop user
 with the app closed. For a source checkout, `scripts/uninstall-current-setup.sh`

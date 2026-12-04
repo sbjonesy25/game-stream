@@ -16,7 +16,9 @@ def navigation_issue(error):
 
 
 def recovery_text(kind, rendered=True):
-    if kind == 'redirect-home':
+    if kind == 'session':
+        detail = 'The source session could not complete because of a redirect loop or an unexpected return page.'
+    elif kind == 'redirect-home':
         detail = 'The website redirected this game to its home page before supplying a player. That redirect was blocked.'
     elif kind == 'redirect':
         detail = 'The website redirected away before supplying a player. That redirect was blocked.'

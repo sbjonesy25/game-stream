@@ -54,6 +54,7 @@ class PreferencesDialog(QDialog):
         browser_hint = QLabel('Protection blocks extra windows, known ad/trackers, common ad overlays, '
             'and redirects away from the selected game, including redirects to the home page. '
             'Numbered servers for that game and embedded player navigation remain available. '
+            'StreamEast session handoff and sign-in callbacks are allowed before returning to the game. '
             'Video that starts automatically is detected without another Play click. '
             'Changes apply the next time you load a source. Turn protection off and reload if a site needs '
             'cross-site sign-in or a player is blocked. Extra browser windows and downloads are always closed.')

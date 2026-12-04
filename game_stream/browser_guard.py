@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import re
 from urllib.parse import unquote, urljoin, urlsplit
+from .streameast import StreamEastSession, origin
 
 
 # Local rules only: no downloaded extension, filter subscription or browsing log.
@@ -53,16 +54,6 @@ def normalize_hosts(value):
     return result
 
 
-def origin(url):
-    try:
-        parsed = urlsplit(url)
-        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
-            return None
-        return parsed.scheme, parsed.hostname.lower(), parsed.port or (443 if parsed.scheme == 'https' else 80)
-    except ValueError:
-        return None
-
-
 class BrowserGuard:
     def __init__(self, enabled=True, blocked_hosts=(), source_url=''):
         self.enabled = enabled
@@ -74,12 +65,17 @@ class BrowserGuard:
         self.locked_origin = None
         self.source_origin = origin(source_url)
         self.game_path = game_path(source_url) if source_url else None
+        self.site_session = StreamEastSession(source_url, self.game_path) if self.game_path else None
+        self.recovery_document = False
+        self.media_ready = False
+        self.capture_epoch = 0
         self.had_document = False
         self.initial_redirect_blocked = False
         self.redirect_reason = None
         self.last_blocked_url = None  # Memory only; never copied to diagnostics.
         self.counts = dict(blocked_requests=0, blocked_popups=0, blocked_navigations=0,
-                           blocked_game_navigations=0, blocked_server_redirects=0, dismissed_dialogs=0)
+                           blocked_game_navigations=0, blocked_server_redirects=0, dismissed_dialogs=0,
+                           allowed_session_hops=0, session_resumes=0)
 
     def navigation_reason(self, url):
         target = origin(url)
@@ -88,6 +84,10 @@ class BrowserGuard:
         parsed = urlsplit(url)
         if parsed.username or parsed.password:
             return 'invalid'
+        if self.site_session:
+            reason = self.site_session.reason(url)
+            if reason != 'not-session':
+                return reason
         if self.game_path:
             # An HTTP source may upgrade to HTTPS, but never silently downgrade.
             if self.locked_origin and self.locked_origin[0] == 'https' and target[0] == 'http':
@@ -113,6 +113,8 @@ class BrowserGuard:
             if server:
                 self.counts['blocked_server_redirects'] += 1
                 self.initial_redirect_blocked |= not self.had_document
+            if reason in ('session-loop', 'session-return') and not self.media_ready:
+                self.initial_redirect_blocked = True
             self.redirect_reason = reason
             self.last_blocked_url = url
         return reason
@@ -137,6 +139,9 @@ class BrowserGuard:
                 scheme, host, port = self.source_origin
                 scope['source_origin'] = f'{scheme}://{host}' + (f':{port}' if port != (443 if scheme == 'https' else 80) else '')
             scope['provider'] = bool(self.game_path)
+            if self.site_session:
+                scope.update(self.site_session.script_options())
+                context.expose_binding('__game_stream_session_checked', self.session_checked)
             context.add_init_script('globalThis.__game_stream_navigation_policy = Object.freeze(' +
                 json.dumps(scope) + ');\n' + Path(__file__).with_name('browser_guard.js').read_text())
             context.route('**/*', self.route)
@@ -162,6 +167,27 @@ class BrowserGuard:
         command = 'Fetch.continueRequest'
         args = dict(requestId=event['requestId'])
         if event.get('frameId') == self.main_frame_id:
+            current_url = event['request']['url']
+            status = event.get('responseStatusCode', 0)
+            if self.site_session and 200 <= status < 400:
+                if self.site_session.observe(current_url):
+                    self.counts['allowed_session_hops'] += 1
+                    if self.media_ready:
+                        self.capture_epoch += 1
+                    self.media_ready = False
+                elif self.site_session.is_game(current_url) and 200 <= status < 300:
+                    self.site_session.active = False
+                if (200 <= status < 300 and self.site_session.is_home(current_url) and
+                        self.site_session.active and self.site_session.callback_seen):
+                    target = self.resume_target(current_url)
+                    if target != current_url:
+                        # Let the landing request process cookies/tokens first.
+                        # A completed connect.php callback can then return to the
+                        # selected game without executing the home-page ads.
+                        command = 'Fetch.fulfillRequest'
+                        args.update(responseCode=303, responseHeaders=[
+                            {'name': 'Location', 'value': target}, {'name': 'Cache-Control', 'value': 'no-store'}] + [
+                            item for item in event.get('responseHeaders', []) if item['name'].lower() == 'set-cookie'], body='')
             headers = {item['name'].lower(): item['value'] for item in event.get('responseHeaders', [])}
             location = headers.get('location')
             if event.get('responseStatusCode') in (301, 302, 303, 307, 308) and location:
@@ -230,8 +256,9 @@ class BrowserGuard:
             if (self.enabled and 200 <= response.status < 300 and self.page and
                     response.request.is_navigation_request() and response.request.frame == self.page.main_frame and
                     'html' in response.headers.get('content-type', '').lower()):
-                self.had_document = True
-                self.initial_redirect_blocked = False
+                if not self.site_session or self.site_session.is_game(response.url):
+                    self.had_document = True
+                    self.initial_redirect_blocked = False
                 self.lock(response.url)
         except Exception:
             pass
@@ -243,11 +270,52 @@ class BrowserGuard:
             route.abort('blockedbyclient')
             return
         try:
-            hijack = (self.page is not None and request.is_navigation_request()
-                      and request.frame == self.page.main_frame and self.blocked_navigation(request.url))
+            main = self.page is not None and request.is_navigation_request() and request.frame == self.page.main_frame
+            if main and self.site_session:
+                if self.recovery_document and self.site_session.is_game(request.url):
+                    self.site_session.reset_attempt()
+                    self.recovery_document = False
+            hijack = main and self.blocked_navigation(request.url)
         except Exception:
             hijack = False
         if hijack:
             route.fulfill(status=204, headers={'Cache-Control': 'no-store'}, body='')
         else:
             route.fallback()
+
+    def resume_target(self, url):
+        if not self.site_session:
+            return url
+        target = self.site_session.resume_target(url)
+        if target != url:
+            self.counts['session_resumes'] += 1
+        return target
+
+    def can_capture(self, frame):
+        if frame is None or frame.is_detached():
+            return False
+        if not self.enabled or not self.site_session:
+            return True
+        return bool(frame and self.page and self.site_session.is_game(self.page.url) and
+                    not self.site_session.active and origin(frame.url) != self.site_session.auth_origin)
+
+    def media_connected(self):
+        self.media_ready = True
+        if self.site_session:
+            self.site_session.reset_attempt()
+
+    def session_checked(self, binding):
+        if (self.site_session and self.site_session.active and not self.site_session.resuming and self.page and
+                binding.get('frame') == self.page.main_frame and self.site_session.is_home(self.page.url)):
+            self.site_session.pending_resume = True
+            return True
+        return False
+
+    def consume_session_resume(self):
+        if self.site_session and self.site_session.pending_resume:
+            self.site_session.pending_resume = False
+            if self.page and self.site_session.is_home(self.page.url):
+                target = self.resume_target(self.page.url)
+                if target != self.page.url:
+                    return target
+        return None

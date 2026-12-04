@@ -176,3 +176,8 @@ def test_browser_preferences_and_private_resolver_counters(tmp_path):
         navigation_block_reason='other-page',last_blocked_url='CANARY',raw_error='CANARY'))]})
     assert read_heartbeat(path)['panes'][0]['resolver'] == dict(waiting_for_user=True,startup_issue='redirect',
         navigation_block_reason='other-page')
+    write_json(path, {'panes': [dict(number=1,resolver=dict(phase='session',session_active=True,
+        allowed_session_hops=3,session_resumes=1,startup_issue='session',navigation_block_reason='session-loop',
+        sso_token='CANARY',return_to='CANARY'))]})
+    assert read_heartbeat(path)['panes'][0]['resolver'] == dict(phase='session',session_active=True,
+        allowed_session_hops=3,session_resumes=1,startup_issue='session',navigation_block_reason='session-loop')

@@ -5,9 +5,46 @@
     const stats = globalThis.__game_stream_guard = {windows: 0, navigations: 0};
     const policy = globalThis.__game_stream_navigation_policy || {};
     const topLevel = window === window.top;
+    const returns = new Set(['return_to','return','return_url','redirect','redirect_url','redirect_uri',
+                             'next','continue','url','target','destination']);
+    const sourceOrigin = policy.source_origin;
+    const sourceMatch = target => target.origin === sourceOrigin ||
+        (sourceOrigin?.startsWith('http://') && target.origin === sourceOrigin.replace(/^http:/,'https:'));
+    const sourceGame = target => {
+        if (!policy.game_path || !sourceMatch(target)) return false;
+        const path=decodeURIComponent(target.pathname).replace(/\/+$/,'');
+        return path === policy.game_path || new RegExp('^'+policy.game_path+'/[1-9][0-9]{0,2}$').test(path);
+    };
+    const sourceHome = target => sourceMatch(target) && target.pathname === '/';
+    function sessionKind(target) {
+        if (policy.auth_origin && target.origin === policy.auth_origin && policy.auth_paths.includes(target.pathname)) return 'auth';
+        if (sourceMatch(target) && target.pathname === policy.callback_path) return 'callback';
+        return null;
+    }
+    function validReturns(target,depth=0) {
+        if (depth > 4 || target.username || target.password) return false;
+        for (const [key,value] of target.searchParams) {
+            if (key.toLowerCase() === 'domain' && ![new URL(sourceOrigin).hostname,'streameast.ga'].includes(value.toLowerCase().replace(/\.$/,''))) return false;
+            if (!returns.has(key.toLowerCase()) || !/^(\/|https?:\/\/)/.test(value)) continue;
+            const next=new URL(value,sourceOrigin+'/');
+            if (!(sourceGame(next) || sourceHome(next) || sessionKind(next)) || !validReturns(next,depth+1)) return false;
+        }
+        return true;
+    }
     function allowedTop(url) {
         const target = new URL(url,location.href);
         if (target.username || target.password) return false;
+        if (policy.game_path && policy.auth_origin) {
+            const kind=sessionKind(target);
+            if (kind) {
+                if (!validReturns(target)) return false;
+                return kind !== 'callback' || !!target.searchParams.get('sso_token') ||
+                    [...target.searchParams].some(([key,value])=>returns.has(key.toLowerCase()) && value);
+            }
+            // The native guard returns to the original game before fetching a
+            // home page used as an SSO landing URL. No token/query is copied here.
+            if (sourceHome(target) && (sessionKind(new URL(location.href)) || sourceHome(new URL(location.href)))) return true;
+        }
         const requested = policy.source_origin || location.origin;
         const expected = requested.startsWith('http://') && location.origin === requested.replace(/^http:/,'https:')
             ? location.origin : requested;
@@ -27,6 +64,15 @@
                 !new RegExp('^' + policy.game_path + '/[1-9][0-9]{0,2}/?$').test(next.pathname)) return false;
         }
         return true;
+    }
+    if (topLevel && policy.auth_origin && sourceHome(new URL(location.href))) {
+        window.addEventListener('message', event => {
+            // The supplied header waits for this exact origin. An anonymous SSO
+            // check can finish on home; normal ok:true/connect_url messages are
+            // handled by the site's own code instead of racing its callback.
+            if (event.origin === policy.auth_origin && event.data?.ok === false)
+                Promise.resolve(globalThis.__game_stream_session_checked?.()).catch(()=>{});
+        });
     }
     const noWindow = () => {stats.windows++; return null;};
     try {

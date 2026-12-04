@@ -112,6 +112,8 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
         mse = None
         announced = False
         ordinary_source = None
+        announced_relay = None
+        relay_epoch = 0
         cookie_refresh = 0
         try:
             context = browser.new_context(accept_downloads=False, service_workers='block' if browser_protection else 'allow')
@@ -120,27 +122,45 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
             if cookies:
                 context.add_cookies(cookies)
             if on_ready:
-                def fragment(binding, message):
+                def retire_detached():
                     nonlocal bridge, mse
+                    if bridge and (relay_epoch != guard.capture_epoch or
+                                   (bridge.selected and bridge.selected[0].is_detached())):
+                        bridge.close()
+                        bridge = None
+                    if mse and (relay_epoch != guard.capture_epoch or
+                                (mse.selected and mse.selected[0].is_detached())):
+                        mse.close()
+                        mse = None
+                def fragment(binding, message):
+                    nonlocal bridge, mse, relay_epoch
                     if cancel.is_set() or not isinstance(message, dict):
                         return
+                    if not guard.can_capture(binding.get('frame')):
+                        return False
+                    retire_detached()
                     if mse and mse.selected is not None:
                         return False
                     if bridge is None:
                         bridge = BrowserRelay()
+                        relay_epoch = guard.capture_epoch
                     accepted = bridge.push((binding['frame'], message.get('player')), message)
                     if accepted is True and mse:
                         mse.close()
                         mse = None
                     return accepted
                 def mse_fragment(binding, message):
-                    nonlocal mse
+                    nonlocal mse, relay_epoch
                     if cancel.is_set() or not isinstance(message, dict):
                         return
+                    if not guard.can_capture(binding.get('frame')):
+                        return False
+                    retire_detached()
                     if bridge and bridge.selected is not None:
                         return False
                     if mse is None:
                         mse = CmafRelay()
+                        relay_epoch = guard.capture_epoch
                     return mse.push((binding['frame'], message.get('player')), message)
                 context.expose_binding('__game_stream_fragment', fragment)
                 context.expose_binding('__game_stream_mse', mse_fragment)
@@ -154,6 +174,12 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 mime = response.headers.get('content-type', '').lower()
                 if response.ok and ('.m3u8' in urlsplit(response.url).path.lower() or
                                     'mpegurl' in mime):
+                    if guard.enabled and guard.site_session:
+                        try:
+                            if not guard.can_capture(response.request.frame):
+                                return
+                        except BrowserError:
+                            return
                     found.append(dict(response=response, live=None))
                     del found[:-8]  # Keep candidate response objects bounded.
 
@@ -170,15 +196,19 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 if page.is_closed() or not browser.is_connected():
                     raise
                 if guard.initial_redirect_blocked:
-                    recovery_kind = 'redirect-home' if guard.redirect_reason == 'home' else 'redirect'
-                    startup_issue = 'redirect'
+                    recovery_kind = ('session' if guard.redirect_reason in ('session-loop', 'session-return') else
+                                     'redirect-home' if guard.redirect_reason == 'home' else 'redirect')
+                    startup_issue = 'session' if recovery_kind == 'session' else 'redirect'
                     destination = 'its home page' if guard.redirect_reason == 'home' else 'a different page'
                     if on_diagnostics:
                         on_diagnostics(dict(guard.counts, protection=browser_protection,
                                             video_seen=False, phase='blocked', waiting_for_user=interactive,
-                                            startup_issue='redirect', navigation_block_reason=guard.redirect_reason,
+                                            startup_issue=startup_issue, navigation_block_reason=guard.redirect_reason,
                                             navigation_scope='game' if guard.game_path else 'site'))
                     if not interactive:
+                        if recovery_kind == 'session':
+                            raise RuntimeError('The source session could not complete: a redirect loop or unexpected return page was blocked. '
+                                'Enable Preferences → Playback → Show browser and reload to inspect the source session.') from None
                         raise RuntimeError(f'The website redirected this source to {destination} before providing a player. '
                             'Game Stream blocked that redirect. The link may be unavailable, expired or require site sign-in. '
                             'Enable Preferences → Playback → Show browser and reload to inspect it. '
@@ -191,6 +221,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         recovery_kind = startup_issue
                 if recovery_kind:
                     rendered = show_recovery(page, url, recovery_kind, guard.last_blocked_url)
+                    guard.recovery_document = rendered
                     recovery_redirect_count = guard.counts['blocked_server_redirects']
                     if on_status:
                         on_status(recovery_text(recovery_kind, rendered=rendered))
@@ -201,17 +232,27 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
             seen_video = False
             next_diagnostics = 0
             diagnostic_phase = None
+            status_phase = None
             js_windows = js_redirects = 0
             timeout_reported = False
             while not cancel.is_set():
                 if page.is_closed():
                     raise RuntimeError('The source browser was closed. Load again and leave it running during playback.')
+                resume = guard.consume_session_resume()
+                if resume:
+                    try:
+                        page.evaluate('url => location.replace(url)', resume)
+                    except BrowserError:
+                        if page.is_closed() or not browser.is_connected():
+                            raise
                 if interactive and not announced:
-                    if (guard.initial_redirect_blocked and not guard.had_document and
+                    if (guard.initial_redirect_blocked and not guard.media_ready and
                             guard.counts['blocked_server_redirects'] != recovery_redirect_count):
-                        recovery_kind = 'redirect-home' if guard.redirect_reason == 'home' else 'redirect'
-                        startup_issue = 'redirect'
+                        recovery_kind = ('session' if guard.redirect_reason in ('session-loop', 'session-return') else
+                                         'redirect-home' if guard.redirect_reason == 'home' else 'redirect')
+                        startup_issue = 'session' if recovery_kind == 'session' else 'redirect'
                         rendered = show_recovery(page, url, recovery_kind, guard.last_blocked_url)
+                        guard.recovery_document = rendered
                         recovery_redirect_count = guard.counts['blocked_server_redirects']
                         if on_status:
                             on_status(recovery_text(recovery_kind, rendered=rendered))
@@ -221,14 +262,16 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         if on_status:
                             on_status(WAITING)
                 browser_relay = bridge if bridge and bridge.ready else mse if mse and mse.ready else None
-                if browser_relay and announced != 'bridge':
+                if browser_relay and browser_relay is not announced_relay:
                     if not announced:
                         page.remove_listener('response', inspect)
                     announced = 'bridge'
+                    announced_relay = browser_relay
                     ordinary_source = None
                     found.clear()
                     source = Source(browser_relay.url, relay=browser_relay)
                     on_ready(source)
+                    guard.media_connected()
                     if on_status:
                         on_status('Browser video connected — keep the source browser running')
                     if visible:
@@ -248,7 +291,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                     for frame in page.frames:
                         try:
                             state = frame.evaluate('() => globalThis.__game_stream_media_state?.()')
-                            if state and state['playing']:
+                            if state and state['playing'] and guard.can_capture(frame):
                                 active_frames.append(frame)
                             if state:
                                 frame_windows += state['blocked_windows']
@@ -286,6 +329,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                             page.remove_listener('response', inspect)
                             found.clear()
                             on_ready(ordinary_source)
+                            guard.media_connected()
                             cookie_refresh = monotonic()
                             if on_status:
                                 on_status('Live HLS handoff — keeping the source browser open')
@@ -294,7 +338,13 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                     ordinary_source.cookies = context.cookies()
                     cookie_refresh = monotonic()
                 phase = ('browser' if announced == 'bridge' else 'direct' if announced else
+                         'session' if guard.site_session and guard.site_session.active else
                          'blocked' if guard.initial_redirect_blocked else 'waiting')
+                if phase == 'session' and status_phase != phase and on_status:
+                    on_status('Preparing the source session — complete any sign-in prompt in its browser.')
+                elif phase == 'waiting' and status_phase == 'session' and not was_playing and on_status:
+                    on_status(WAITING)
+                status_phase = phase
                 if on_diagnostics and (monotonic() >= next_diagnostics or phase != diagnostic_phase):
                     if announced:
                         # Keep post-handoff redirect counters current without
@@ -324,6 +374,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         navigation_scope='game' if guard.game_path else 'site',
                         waiting_for_user=interactive and not bool(announced), startup_issue=startup_issue,
                         navigation_block_reason=guard.redirect_reason or 'none',
+                        session_active=bool(guard.site_session and guard.site_session.active),
                         phase=phase))
                     next_diagnostics = monotonic() + 5
                     diagnostic_phase = phase
@@ -337,8 +388,12 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                         if not recovery_kind:
                             startup_issue = 'timeout'
                             if on_status:
-                                on_status('No supported video yet. Browser remains open — press Play, '
-                                          'choose another server there, or Stop / Load another link.')
+                                if guard.site_session and guard.site_session.active:
+                                    on_status('Source session is still waiting. Browser remains open — complete any sign-in prompt, '
+                                              'or Stop / Load another link.')
+                                else:
+                                    on_status('No supported video yet. Browser remains open — press Play, '
+                                              'choose another server there, or Stop / Load another link.')
                 # Never click a playing video: that would pause the source.
                 # Explicit auto_play callers can try Play in visible mode too.
                 if (not visible or auto_play) and not announced and monotonic() - last_click > 5:

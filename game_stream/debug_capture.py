@@ -157,17 +157,18 @@ def read_heartbeat(path):
             if isinstance(resolver, dict):
                 probe = {key: resolver[key] for key in ('blocked_requests', 'blocked_popups', 'blocked_navigations',
                          'dismissed_dialogs', 'ts_segments', 'mp4_segments',
-                         'blocked_game_navigations', 'blocked_server_redirects')
+                         'blocked_game_navigations', 'blocked_server_redirects', 'allowed_session_hops', 'session_resumes')
                          if type(resolver.get(key)) is int and 0 <= resolver[key] < 2**53}
-                probe.update({key: resolver[key] for key in ('protection', 'video_seen', 'waiting_for_user')
+                probe.update({key: resolver[key] for key in ('protection', 'video_seen', 'waiting_for_user', 'session_active')
                               if type(resolver.get(key)) is bool})
-                if resolver.get('startup_issue') in ('none', 'redirect', 'interrupted', 'network', 'certificate', 'timeout'):
+                if resolver.get('startup_issue') in ('none', 'redirect', 'interrupted', 'network', 'certificate', 'timeout', 'session'):
                     probe['startup_issue'] = resolver['startup_issue']
-                if resolver.get('navigation_block_reason') in ('none', 'home', 'other-page', 'external', 'invalid', 'blocked-domain'):
+                if resolver.get('navigation_block_reason') in ('none', 'home', 'other-page', 'external', 'invalid', 'blocked-domain',
+                                                              'session-loop', 'session-return'):
                     probe['navigation_block_reason'] = resolver['navigation_block_reason']
                 if resolver.get('navigation_scope') in ('game', 'site'):
                     probe['navigation_scope'] = resolver['navigation_scope']
-                if resolver.get('phase') in ('waiting', 'direct', 'browser', 'blocked'):
+                if resolver.get('phase') in ('waiting', 'direct', 'browser', 'blocked', 'session'):
                     probe['phase'] = resolver['phase']
                 row['resolver'] = probe
             result['panes'].append(row)

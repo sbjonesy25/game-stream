@@ -2,7 +2,7 @@ Game Stream for Ubuntu amd64
 ===========================
 
 Install with:
-  sudo apt install ./game-stream_0.2.11_amd64.deb
+  sudo apt install ./game-stream_0.2.12_amd64.deb
 
 Open Applications > Game Stream. First launch requires internet and about 2 GB
 of free disk space for its private Python dependencies and Chromium browser.
@@ -30,20 +30,19 @@ This is not an Android APK and does not run on Android.
 
 Standalone uninstall tools are also distributed with each release:
   bash uninstall-game-stream.sh [--dry-run] [--purge-user-data]
-The game-stream-uninstaller_0.2.11.tar.gz bundle contains this script and instructions.
+The game-stream-uninstaller_0.2.12.tar.gz bundle contains this script and instructions.
 
-Release 0.2.11 fixes the immediate browser close after a blocked startup redirect.
-With Preferences > Playback > Show browser enabled, Chromium stays open with a
-local recovery page and Retry source button. The blocked hostname/path is shown
-with query values hidden. Retry keeps the browser context/cookies and all normal
-TLS/cookie checks. An early allowed navigation, startup connection/certificate
-error or slow/manual Play no longer ends visible-browser resolution immediately.
-Load remains available to replace a waiting source, closing the old browser first.
-There are no automatic source retries; Stop and app shutdown close the browser.
-Headless/noninteractive resolution retains its timeout/error behavior.
-Game-page locks, popup protection and existing transfer limits remain in force.
-Debug reports add approved startup/waiting flags without error dumps or redirect
-URLs. The source browser remains Chromium and application playback uses VLC.
+Release 0.2.12 permits StreamEast's observed session handoff instead of blocking
+auth.streamea.st/SSoHandoff.php before the game loads. The known sso-frame.php,
+login and source connect.php routes can establish ordinary cookies, then return
+to the selected game. A session home landing can finish its cookie/SSO work first.
+Session hops and returns are bounded; other-game/unrelated redirects, popups and
+known ad hosts remain blocked. Ordinary login and TLS/cookie checks stay in force.
+Session-service media cannot claim a quadrant. A renewed player gets a fresh
+media relay and the old relay closes. Debugging adds fixed session flags/counters
+without tokens, cookies or return URLs. Existing browser recovery/Retry, Load
+replacement and Stop/shutdown cleanup remain available.
+The source browser remains Chromium and application playback uses VLC.
 No video frames are copied, no media is saved to disk, and no transcoder dependency
 is added. DRM/EME and WebM SourceBuffers are not supported; the current stream's
 codecs must also be supported by native VLC. Some ads can still require site-specific

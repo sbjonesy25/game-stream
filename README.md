@@ -9,11 +9,11 @@ The normal viewing window does not embed the source website.
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.11_amd64.deb](releases/game-stream_0.2.11_amd64.deb)**
+Download **[game-stream_0.2.12_amd64.deb](releases/game-stream_0.2.12_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.11_amd64.deb
+sudo apt install ./game-stream_0.2.12_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -46,7 +46,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.11 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.12 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -290,7 +290,12 @@ aspect ratio, so individual panes can still have letterboxing.
 - **Browser**: browser protection is enabled by default. It blocks known ad
   domains, new windows, common ad overlays and transparent links covering the player.
   Recognized StreamEast event links stay on the selected game: automatic redirects
-  to the home page, other games and other sites are blocked. Numbered server paths
+  to unrelated pages/sites are blocked. StreamEast's observed session endpoints
+  (`auth.streamea.st/SSoHandoff.php`, `sso-frame.php`, `login/`, and the source site's
+  `connect.php`) are allowed so the site can establish its ordinary session first.
+  Return targets are checked against that flow and the selected event. A home-page
+  landing during session setup can finish its cookie/SSO work and return to the
+  original game; a home redirect outside that session flow stays blocked. Numbered server paths
   such as `/3` for that same event remain available. HTTP redirect responses and
   Refresh headers are checked before document replacement, alongside script,
   meta-refresh, form and history navigation. Embedded players may still navigate
@@ -333,7 +338,7 @@ is displayed with credentials, query values and fragments hidden. Initial networ
 or certificate failures also keep the visible browser open; TLS verification
 stays enabled. Retry reuses that browser context and its cookies. Cookies set by
 an intercepted server redirect are retained under Chromium's normal cookie rules.
-The app does not automatically retry requests. **Load** remains available so you
+Recovery retries wait for your click. **Load** remains available so you
 can replace a blocked link; the old browser closes before its replacement starts.
 An early navigation to another allowed player page continues instead of closing
 the browser. Visible mode also keeps waiting after the detection deadline, so a
@@ -347,6 +352,17 @@ behavior. Stop, replacing a link, reducing panes and closing the app still dispo
 of the associated browser, worker and relay.
 An already-loaded player is preserved when a subsequent HTTP redirect is blocked;
 the app does not repeatedly reload the source page.
+
+StreamEast's page needs its session service, embedded player and media/CDN requests,
+including transport that may be labelled JSON or images. Filtering everything down
+to `.m3u8` or `video/*` would prevent that player from loading. The app keeps the
+managed source page and its required requests, blocks known ads/popups, and relays
+only supported media from the game/player. Session-service video cannot claim a
+quadrant. Ordinary login remains in Chromium; no login or access requirement is bypassed.
+Session hops and automatic returns to the original game have fixed limits, with
+duplicate return messages coalesced. A new player after session renewal replaces
+the old media relay, keeping one active source browser and disposing of the old
+relay. Diagnostics record only fixed session flags/counters.
 
 The toolbar now holds Preferences, Layout (with three panes), pane count and
 fullscreen. Show browser/Solo audio are in Playback; the App and cookie buttons
@@ -696,6 +712,8 @@ coverage and the live-site access limitation are documented in
 [`validation/browser-navigation-0.2.10.md`](validation/browser-navigation-0.2.10.md).
 The startup-window regression and its recovery checks are documented in
 [`validation/browser-lifecycle-0.2.11.md`](validation/browser-lifecycle-0.2.11.md).
+The source-backed StreamEast session flow and end-to-end checks are documented in
+[`validation/streameast-session-0.2.12.md`](validation/streameast-session-0.2.12.md).
 
 DRM/EME media is skipped. WebM SourceBuffers, MediaSource instances created
 entirely inside a worker, and codecs unsupported by native VLC are not covered.
@@ -758,7 +776,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.11_amd64.deb
+sudo apt install ./releases/game-stream_0.2.12_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -769,7 +787,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.11.tar.gz`](releases/game-stream-uninstaller_0.2.11.tar.gz)**
+**[`game-stream-uninstaller_0.2.12.tar.gz`](releases/game-stream-uninstaller_0.2.12.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -796,7 +814,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **142 tests passed on Python 3.12 and 3.14** with
+Current development validation: **149 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,
