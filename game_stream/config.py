@@ -15,6 +15,7 @@ DEFAULTS.update(quadrant_labels_enabled=True, quadrant_label_size=20, quadrant_l
                 quadrant_label_offset_x=8, quadrant_label_offset_y=8,
                 quadrant_label_opacity_percent=100, quadrant_label_display='always',
                 quadrant_label_timeout_ms=2200, debug_enabled=False)
+DEFAULTS.update(browser_protection=True, browser_blocked_hosts=[])
 
 
 def xdg_path(variable, fallback, suffix):
@@ -48,6 +49,8 @@ class ConfigStore:
 
     def validate(self, data):
         value = {**DEFAULTS, **data}
+        from .browser_guard import normalize_hosts
+        value['browser_blocked_hosts'] = normalize_hosts(value['browser_blocked_hosts'])
         if value['quadrant_label_corner'] not in ('top-left', 'top-right', 'bottom-left', 'bottom-right'):
             raise ValueError('Choose a valid quadrant number corner')
         if type(value['quadrant_label_size']) is not int or not 10 <= value['quadrant_label_size'] <= 64:
@@ -83,7 +86,7 @@ class ConfigStore:
         if type(value['button_text_size']) is not int or not 9 <= value['button_text_size'] <= 24:
             raise ValueError('Button text size must be 9–24 px')
         if any(type(value[k]) is not bool for k in ('audio_border_enabled', 'overlay_enabled',
-                'overlay_on_shortcuts', 'solo_audio', 'show_browser', 'quadrant_labels_enabled', 'debug_enabled')):
+                'overlay_on_shortcuts', 'solo_audio', 'show_browser', 'quadrant_labels_enabled', 'debug_enabled', 'browser_protection')):
             raise ValueError('Invalid preferences')
         return {key: value[key] for key in DEFAULTS}
 

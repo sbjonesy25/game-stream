@@ -20,6 +20,9 @@ def playback_counters(pane):
     if isinstance(pane.relay, (BrowserRelay, CmafRelay)):
         result.update(accepted_segments=pane.relay.next_sequence, buffered_segments=len(pane.relay.segments),
                       relay_age_seconds=round(max(0, monotonic() - pane.relay.updated), 1))
+    diagnostics = getattr(pane, 'resolver_diagnostics', None)
+    if isinstance(diagnostics, dict) and diagnostics:
+        result['resolver'] = diagnostics
     return result
 
 

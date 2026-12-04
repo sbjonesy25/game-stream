@@ -127,6 +127,9 @@ def diagnostic_metadata(config_path=None):
     settings = None
     try:
         settings = ConfigStore(config_path).load()  # Unknown keys, including legacy root URLs, are dropped.
+        # User-entered domains can identify private sites; only their count helps
+        # diagnose filtering without copying those names into a shared report.
+        settings['browser_blocked_host_count'] = len(settings.pop('browser_blocked_hosts'))
     except (OSError, ValueError):
         pass
     version = None

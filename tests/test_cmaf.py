@@ -112,27 +112,29 @@ def test_malformed_mp4_is_rejected(data):
         init_tracks(data)
 
 
-@pytest.mark.parametrize('kind', ['ts', 'mp4', 'mse', 'aes'])
+@pytest.mark.parametrize('kind', ['ts', 'mp4', 'mse', 'aes', 'preload'])
 def test_real_browser_player_reaches_relay_and_decodes_with_audio(media, tmp_path, kind):
     root = tmp_path
     bundle = gzip.decompress((Path(__file__).parent / 'fixtures/clappr-0.3.13.js.gz').read_bytes())
     (root / 'clappr.js').write_bytes(bundle)
-    source = media / ('split' if kind == 'mse' else kind)
+    source = media / ('split' if kind in ('mse', 'preload') else kind)
     for path in source.iterdir():
         shutil.copy2(path, root / path.name)
-    if kind != 'mse':
+    if kind not in ('mse', 'preload'):
         html = '''<div id="player"></div><script src="/clappr.js"></script><script>
         var player=new Clappr.Player({source:'/media.m3u8',parentId:'#player',autoPlay:true,mute:true,
                                      width:320,height:180});</script>'''
     else:
         # No Hls/Clappr instance is exposed: exercise the generic MediaSource fallback.
         names = [[p.name for p in sorted(root.glob(f'chunk-stream{index}-*.m4s'))] for index in range(2)]
-        html = '''<video muted autoplay width="320" height="180"></video><script>
+        if kind == 'preload':
+            names = [track[:3] for track in names]
+        html = '''<video muted AUTOPLAY width="320" height="180"></video><script>
         const video=document.querySelector('video'), media=new MediaSource();
-        video.src=URL.createObjectURL(media); video.play().catch(()=>{});
+        video.src=URL.createObjectURL(media); START
         media.addEventListener('sourceopen',()=>{
           const names=NAMES;
-          ['video/mp4; codecs="avc1.42C01E"','audio/mp4; codecs="mp4a.40.2"'].forEach(async(mime,index)=>{
+          Promise.all(['video/mp4; codecs="avc1.42C01E"','audio/mp4; codecs="mp4a.40.2"'].map(async(mime,index)=>{
             const buffer=media.addSourceBuffer(mime);
             async function append(name){const value=await(await fetch('/'+name)).arrayBuffer();
               await new Promise((resolve,reject)=>{buffer.addEventListener('updateend',resolve,{once:true});
@@ -140,8 +142,11 @@ def test_real_browser_player_reaches_relay_and_decodes_with_audio(media, tmp_pat
               await new Promise(r=>setTimeout(r,90));}
             await append('init-stream'+index+'.m4s');
             for(const name of names[index])await append(name);
-          });
+          })).then(()=>{ LATEPLAY });
         },{once:true});</script>'''.replace('NAMES', json.dumps(names))
+        html = html.replace('AUTOPLAY', '' if kind == 'preload' else 'autoplay')
+        html = html.replace('START', '' if kind == 'preload' else 'video.play().catch(()=>{});')
+        html = html.replace('LATEPLAY', 'setTimeout(()=>video.play().catch(()=>{}),400);' if kind == 'preload' else '')
     (root / 'index.html').write_text(html)
     class Site(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs): super().__init__(*args, directory=str(root), **kwargs)
@@ -153,13 +158,13 @@ def test_real_browser_player_reaches_relay_and_decodes_with_audio(media, tmp_pat
         def decode():
             try:
                 deadline = monotonic() + 8
-                while source.relay.next_sequence < 7 and monotonic() < deadline:
+                while source.relay.next_sequence < (5 if kind == 'preload' else 7) and monotonic() < deadline:
                     sleep(.03)
                 result = subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-i', source.url,
                                          '-t', '1', '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'],
                                         capture_output=True, timeout=15)
                 assert result.returncode == 0, result.stderr.decode()
-                if kind == 'mse':
+                if kind in ('mse', 'preload'):
                     assert isinstance(source.relay, CmafRelay)
             except Exception as exc:
                 failures.append(exc)

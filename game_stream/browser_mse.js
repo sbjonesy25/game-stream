@@ -3,6 +3,8 @@
 (() => {
     const sources = new WeakMap(), buffers = new WeakMap();
     let serial = 0, pending = 0;
+    const warm = new Set();
+    let warmBytes = 0, retry = null;
     function sourceInfo(source) {
         if (!sources.has(source)) sources.set(source, {id: ++serial, url: '', rejected: false, audio: false});
         return sources.get(source);
@@ -21,7 +23,8 @@
             const source = sourceInfo(this);
             if (/^audio\//i.test(mime)) source.audio = true;
             buffers.set(buffer, {source, id: ++serial, init: null, sent: false,
-                                 ftyp: null, remainder: new Uint8Array(), parts: [], size: 0, moof: false});
+                                 ftyp: null, remainder: new Uint8Array(), parts: [], size: 0, moof: false,
+                                 queue: [], sentInit: null});
         }
         return buffer;
     };
@@ -37,22 +40,56 @@
         for (const part of parts) {result.set(part, offset); offset += part.length;}
         return result;
     }
-    function send(meta, bytes) {
-        if (!meta.init || pending >= 2) return;
+    function videoFor(meta) {
         const videos = [...document.querySelectorAll('video')];
         const video = videos.find(v => (v.currentSrc || v.src) === meta.source.url);
-        if (!video || video.paused || video.ended || video.mediaKeys || video.getBoundingClientRect().width < 1) return;
+        if (!video || video.paused || video.ended || video.mediaKeys || video.getBoundingClientRect().width < 1) return null;
+        const primary = globalThis.__game_stream_primary_video?.();
+        if (primary && primary !== video) return null;
         // Skip tiny/inactive ad videos when a larger playing video shares the frame.
         const area = v => {const r = v.getBoundingClientRect(); return r.width * r.height;};
-        if (videos.some(v => v !== video && !v.paused && !v.ended && area(v) > area(video))) return;
-        video.muted = true;
-        const initialization = meta.sent ? null : meta.init;
-        pending++;
-        Promise.resolve(globalThis.__game_stream_mse({player: meta.source.id, track: meta.id,
-            bytes: base64(bytes), init: initialization, audio: meta.source.audio})).then(accepted => {
-                if (accepted === false) meta.source.rejected = true;
-                if (accepted === true && initialization === meta.init) meta.sent = true;
-            }).catch(() => {}).finally(() => pending--);
+        if (videos.some(v => v !== video && !v.paused && !v.ended && area(v) > area(video))) return null;
+        return video;
+    }
+    function drop(meta) {
+        for (const item of meta.queue) warmBytes -= item.bytes.length;
+        meta.queue = []; warm.delete(meta);
+    }
+    function flush() {
+        if (retry !== null) {clearTimeout(retry); retry = null;}
+        let progress;
+        do {
+            progress = false;
+            for (const meta of warm) {
+                if (meta.source.rejected) {drop(meta); continue;}
+                if (pending >= 2) break;
+                const video = videoFor(meta);
+                if (!video || !meta.queue.length) continue;
+                video.muted = true;
+                const item = meta.queue.shift(); warmBytes -= item.bytes.length;
+                if (!meta.queue.length) warm.delete(meta);
+                const initialization = meta.sentInit === item.init ? null : item.init;
+                pending++; progress = true;
+                Promise.resolve(globalThis.__game_stream_mse({player: meta.source.id, track: meta.id,
+                    bytes: base64(item.bytes), init: initialization, audio: meta.source.audio})).then(accepted => {
+                        if (accepted === false) {meta.source.rejected = true; drop(meta);}
+                        if (accepted === true) meta.sentInit = item.init;
+                    }).catch(() => {}).finally(() => {pending--; flush();});
+            }
+        } while (progress && pending < 2);
+        if (warm.size) retry = setTimeout(flush, 250);
+    }
+    function send(meta, bytes) {
+        if (!meta.init) return;
+        while (meta.queue.length >= 4) {warmBytes -= meta.queue.shift().bytes.length;}
+        while (warmBytes + bytes.length > 16 * 1024 * 1024 || (!warm.has(meta) && warm.size >= 8)) {
+            const oldest = warm.values().next().value;
+            if (!oldest) break;
+            warmBytes -= oldest.queue.shift().bytes.length;
+            if (!oldest.queue.length) warm.delete(oldest);
+        }
+        meta.queue.push({bytes, init: meta.init}); warmBytes += bytes.length; warm.add(meta);
+        flush();
     }
     function inspect(meta, value) {
         if (typeof globalThis.__game_stream_mse !== 'function' || meta.source.rejected) return;
@@ -112,4 +149,6 @@
         try {const meta = buffers.get(this); if (meta) inspect(meta, value);} catch (_) {}
         return append.call(this, value, ...args);
     };
+    for (const event of ['play', 'playing', 'loadeddata', 'loadedmetadata'])
+        document.addEventListener(event, flush, true);
 })();

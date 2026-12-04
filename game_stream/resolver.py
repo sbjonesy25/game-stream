@@ -72,11 +72,14 @@ def load_cookies(path):
 
 
 def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
-            on_ready=None, on_status=None, auto_play=False, max_height=720):
+            on_ready=None, on_status=None, auto_play=False, max_height=720,
+            browser_protection=True, blocked_hosts=(), on_diagnostics=None):
     """With on_ready, run a browser bridge until cancellation; otherwise discover HLS."""
     validate_url(url)
     if type(max_height) is not int or max_height not in (0, 720, 1080):
         raise ValueError('Invalid browser source quality')
+    if type(browser_protection) is not bool:
+        raise ValueError('Invalid browser protection setting')
     cookies = load_cookies(cookie_file)
     if urlsplit(url).path.lower().endswith('.m3u8'):
         source = Source(url, cookies=cookies)
@@ -86,6 +89,10 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
     from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
     from .bridge import BrowserRelay
     from .cmaf import CmafRelay
+    from .browser_guard import BrowserGuard
+    guard = BrowserGuard(browser_protection, blocked_hosts)
+    if browser_protection and guard.blocked(url, 'document'):
+        raise ValueError('The source is blocked by browser protection. Check Preferences → Browser and reload.')
     cancel = cancel or Event()
     # Four independent automation drivers must not each wait for a multi-GB
     # Node heap before collecting transient base64/JSON fragment messages.
@@ -96,15 +103,18 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
         if not executable and not os.path.exists(p.chromium.executable_path):
             executable = shutil.which('chromium') or shutil.which('chromium-browser')
         browser = p.chromium.launch(executable_path=executable, headless=not visible,
+            ignore_default_args=['--disable-popup-blocking'],
             args=['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
-                  '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'])
+                  '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-notifications'])
         bridge = None
         mse = None
         announced = False
         ordinary_source = None
         cookie_refresh = 0
         try:
-            context = browser.new_context()
+            context = browser.new_context(accept_downloads=False, service_workers='block' if browser_protection else 'allow')
+            guard.install(context)
+            context.add_init_script(Path(__file__).with_name('browser_media.js').read_text())
             if cookies:
                 context.add_cookies(cookies)
             if on_ready:
@@ -135,7 +145,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 script = '\n'.join(Path(__file__).with_name(name).read_text() for name in ('browser_mse.js', 'browser_bridge.js'))
                 context.add_init_script(script=f'globalThis.__game_stream_max_height = {max_height};\n' + script)
             page = context.new_page()
-            context.on('page', lambda popup: popup.close())
+            guard.watch(page)
             found = []
 
             def inspect(response):
@@ -154,6 +164,11 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
             last_click = 0
             playing_since = None
             previous_frames = []
+            was_playing = False
+            seen_video = False
+            next_diagnostics = 0
+            diagnostic_phase = None
+            js_windows = js_redirects = 0
             while not cancel.is_set():
                 if page.is_closed():
                     raise RuntimeError('The source browser was closed. Load again and leave it running during playback.')
@@ -181,18 +196,30 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                     return response_source(found[0]['response'], context)
                 if not announced and on_ready:
                     active_frames = []
+                    frame_windows = frame_redirects = 0
                     for frame in page.frames:
                         try:
-                            if frame.evaluate("""() => [...document.querySelectorAll('video')].some(
-                                    v => !v.paused && !v.ended && v.readyState >= 2)"""):
+                            state = frame.evaluate('() => globalThis.__game_stream_media_state?.()')
+                            if state and state['playing']:
                                 active_frames.append(frame)
+                            if state:
+                                frame_windows += state['blocked_windows']
+                                frame_redirects += state['blocked_redirects']
                         except Exception:
                             pass
+                    js_windows = max(js_windows, frame_windows)
+                    js_redirects = max(js_redirects, frame_redirects)
+                    if bool(active_frames) != was_playing:
+                        was_playing = bool(active_frames)
+                        if on_status:
+                            on_status('Video is playing — connecting to Game Stream…' if was_playing else
+                                      'Open the source player and press Play. Waiting for video…')
                     if not active_frames:
                         playing_since = None
                     elif active_frames != previous_frames or playing_since is None:
                         playing_since = monotonic()
                     previous_frames = active_frames
+                    seen_video |= bool(active_frames)
                     if (playing_since is not None and monotonic() - playing_since >= BROWSER_BRIDGE_GRACE
                             and (bridge is None or bridge.selected is None) and (mse is None or mse.selected is None)):
                         for candidate in tuple(reversed(found)):
@@ -218,6 +245,17 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                 if ordinary_source and monotonic() - cookie_refresh >= COOKIE_REFRESH_INTERVAL:
                     ordinary_source.cookies = context.cookies()
                     cookie_refresh = monotonic()
+                phase = 'browser' if announced == 'bridge' else 'direct' if announced else 'waiting'
+                if on_diagnostics and (monotonic() >= next_diagnostics or phase != diagnostic_phase):
+                    on_diagnostics(dict(guard.counts,
+                        blocked_popups=guard.counts['blocked_popups'] + js_windows,
+                        blocked_navigations=guard.counts['blocked_navigations'] + js_redirects,
+                        protection=browser_protection, video_seen=seen_video or bool(announced),
+                        ts_segments=bridge.next_sequence if bridge else 0,
+                        mp4_segments=mse.next_sequence if mse else 0,
+                        phase=phase))
+                    next_diagnostics = monotonic() + 5
+                    diagnostic_phase = phase
                 if not announced and monotonic() > deadline:
                     raise RuntimeError('No supported video detected. In browser mode, press Play and wait for video. '
                                        'Supported media: HLS and clear MPEG-TS or fragmented MP4 browser playback. '
@@ -228,7 +266,7 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                     for frame in page.frames:
                         try:
                             frame.evaluate('() => globalThis.__game_stream_scan?.()')
-                            paused = frame.evaluate("""() => ![...document.querySelectorAll('video')].some(v => !v.paused)""")
+                            paused = frame.evaluate('() => globalThis.__game_stream_media_state?.().paused ?? true')
                             if not paused:
                                 continue
                         except Exception:
@@ -246,9 +284,9 @@ def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
                                 pass
                         if not clicked:
                             try:
-                                frame.evaluate("""() => { for (const v of document.querySelectorAll('video')) {
-                                    v.muted = true; if (v.paused) v.play().catch(() => {});
-                                }}""")
+                                frame.evaluate("""() => { const v = globalThis.__game_stream_primary_video?.();
+                                    if (v) {v.muted = true; if (v.paused) v.play().catch(() => {});}
+                                }""")
                             except Exception:
                                 pass
                     last_click = monotonic()

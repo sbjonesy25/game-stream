@@ -2,7 +2,7 @@
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QVBoxLayout,
                               QLineEdit, QCheckBox, QSpinBox, QLabel, QMessageBox,
-                              QPushButton, QHBoxLayout, QColorDialog, QComboBox, QTabWidget, QWidget)
+                              QPushButton, QHBoxLayout, QColorDialog, QComboBox, QTabWidget, QWidget, QPlainTextEdit)
 from PySide6.QtGui import QColor
 from .config import ConfigStore, DEFAULTS
 
@@ -18,16 +18,19 @@ class PreferencesDialog(QDialog):
         box = QVBoxLayout(self)
         tabs = QTabWidget()
         playback = QWidget()
+        browser_options = QWidget()
         appearance = QWidget()
         numbers = QWidget()
         diagnostics = QWidget()
         updates = QWidget()
         playback_form = QFormLayout(playback)
+        browser_form = QFormLayout(browser_options)
         form = QFormLayout(appearance)
         numbers_form = QFormLayout(numbers)
         diagnostics_box = QVBoxLayout(diagnostics)
         updates_box = QVBoxLayout(updates)
         tabs.addTab(playback, 'Playback')
+        tabs.addTab(browser_options, 'Browser')
         tabs.addTab(appearance, 'Appearance')
         tabs.addTab(numbers, 'Quadrant numbers')
         tabs.addTab(diagnostics, 'Diagnostics')
@@ -45,6 +48,19 @@ class PreferencesDialog(QDialog):
         self.quality.setCurrentIndex(self.quality.findData(current['browser_max_height']))
         self.quality.setToolTip('Applies to new browser bridge loads when the provider offers multiple qualities. Direct HLS is unchanged.')
         playback_form.addRow('Browser source quality', self.quality)
+        self.protection = QCheckBox('Block known ads and keep the source page on its site')
+        self.protection.setChecked(current['browser_protection'])
+        browser_form.addRow('Browser protection', self.protection)
+        browser_hint = QLabel('Protection blocks extra windows, known ad/trackers, common ad overlays, '
+            'and cross-site page redirects. Video that starts automatically is detected without another Play click. '
+            'Changes apply the next time you load a source. Turn protection off and reload if a site needs '
+            'cross-site sign-in or a player is blocked. Extra browser windows and downloads are always closed.')
+        browser_hint.setWordWrap(True)
+        browser_form.addRow(browser_hint)
+        self.blocked_hosts = QPlainTextEdit('\n'.join(current['browser_blocked_hosts']))
+        self.blocked_hosts.setPlaceholderText('ads.example.com\nOne domain per line, without https:// or a path')
+        self.blocked_hosts.setMaximumHeight(110)
+        browser_form.addRow('Additional blocked domains', self.blocked_hosts)
         self.interval = QSpinBox()
         self.interval.setRange(150, 800)
         self.interval.setSingleStep(50)
@@ -218,6 +234,8 @@ class PreferencesDialog(QDialog):
                 overlay_timeout_ms=self.overlay_delay.value(), overlay_opacity_percent=self.opacity.value(),
                 button_text_size=self.text_size.value(), solo_audio=self.solo.isChecked(), show_browser=self.browser.isChecked(),
                 theme=self.theme.currentData(), browser_max_height=self.quality.currentData(),
+                browser_protection=self.protection.isChecked(),
+                browser_blocked_hosts=[line.strip() for line in self.blocked_hosts.toPlainText().splitlines() if line.strip()],
                 quadrant_labels_enabled=self.number_labels.isChecked(), quadrant_label_size=self.number_size.value(),
                 quadrant_label_corner=self.number_corner.currentData(),
                 quadrant_label_offset_x=self.number_x.value(), quadrant_label_offset_y=self.number_y.value(),

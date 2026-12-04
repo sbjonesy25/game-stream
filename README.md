@@ -9,11 +9,11 @@ The normal viewing window does not embed the source website.
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.8_amd64.deb](releases/game-stream_0.2.8_amd64.deb)**
+Download **[game-stream_0.2.9_amd64.deb](releases/game-stream_0.2.9_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.8_amd64.deb
+sudo apt install ./game-stream_0.2.9_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -46,7 +46,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.8 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.9 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -226,7 +226,9 @@ installs the browser version that matches it.
 1. Leave **Preferences → Playback → Show browser** enabled (the default), choose
    **1–4 panes** (or Alt+1–4), paste a page link, and press **Load** or Enter.
 2. In the Chromium window, complete ordinary login/consent prompts and press
-   **Play**. Wait for a few video segments to buffer (usually 10–20 seconds).
+   **Play** if the video has not started automatically. Wait for a few video
+   segments to buffer (usually 10–20 seconds). Already-playing video is detected
+   automatically; another Play click is unnecessary and could pause the source.
    With a supported Hls.js/Clappr MPEG-TS player or clear MP4 MediaSource player,
    video starts in the app and the
    source browser minimizes automatically when the window manager permits it.
@@ -277,7 +279,7 @@ The Layout button appears when three panes are enabled and is available in the
 fullscreen top controls. Windowed mode retains the normal grid. Video keeps its
 aspect ratio, so individual panes can still have letterboxing.
 
-**Preferences** has three tabs:
+**Preferences** groups the following controls:
 
 - **Playback**: Show browser, Solo audio, three-pane layout, large stream and
   double-tap interval and browser source quality. The source-quality cap defaults
@@ -285,6 +287,13 @@ aspect ratio, so individual panes can still have letterboxing.
   applies to new browser bridge loads when multiple renditions exist; single-quality
   providers may exceed it. Direct HLS URLs are unchanged. Browser changes apply to subsequent loads. Enabling Solo
   audio immediately selects a single audible source.
+- **Browser**: browser protection is enabled by default. It blocks known ad
+  domains, new windows, cross-site page hijacks, common ad overlays and transparent
+  links covering the player. Add additional blocked domains, one per line, without
+  URLs or paths. Changes apply on the next Load. If ordinary sign-in or a player
+  requires a blocked navigation, disable protection and reload that pane.
+  Extra windows and downloads are still closed. This does not remove every ad,
+  including ads inserted into the video itself.
 - **Appearance**: **Default** (original colors), **Light** (near 0.9 gray), or
   **Dark** (near 0.1 gray/black), audio border, overlay visibility/duration/opacity and button
   text size. Overlays default to **85% opacity**; choose **25–100%**. Button text
@@ -327,6 +336,8 @@ Preferences live in `~/.config/game-stream/config.json` (or
   "solo_audio": true,
   "show_browser": true,
   "browser_max_height": 720,
+  "browser_protection": true,
+  "browser_blocked_hosts": [],
   "theme": "default",
   "double_tap_ms": 350,
   "audio_border_enabled": true,
@@ -638,6 +649,16 @@ produce HLS map/discontinuity updates. Pending audio from other frames cannot
 claim the selected video source. Only the chosen player is forwarded. Stop,
 replacement and shutdown close both the browser and relay servers.
 
+The source browser uses a controlled Chromium session with local protection
+rules; no extra browser engine, extension or filter subscription is required.
+Hooks install before inline autoplay starts. Bounded startup queues retain early
+TS/MP4 fragments while Play or browser bindings catch up (16 MiB per frame for
+each transfer path, with at most two binding calls in flight per path). MP4
+preloading can finish before Play without losing the handoff. Queue retries stop
+when empty. The largest visible video is preferred over small background players.
+Diagnostics include numeric popup/request/redirect counters, video detection and
+handoff phase, without recording browsing URLs or cookies.
+
 DRM/EME media is skipped. WebM SourceBuffers, MediaSource instances created
 entirely inside a worker, and codecs unsupported by native VLC are not covered.
 DASH-backed browser players may work through their clear MP4
@@ -699,7 +720,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.8_amd64.deb
+sudo apt install ./releases/game-stream_0.2.9_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -710,7 +731,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.8.tar.gz`](releases/game-stream-uninstaller_0.2.8.tar.gz)**
+**[`game-stream-uninstaller_0.2.9.tar.gz`](releases/game-stream-uninstaller_0.2.9.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -737,7 +758,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **108 tests passed on Python 3.12 and 3.14** with
+Current development validation: **117 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,
@@ -749,6 +770,11 @@ MediaSource with separate audio/video and no exposed Hls.js object. MP4 tests
 cover malformed boxes, timing, audio/video playlists, pending-player isolation,
 cache bounds and cleanup. These tests establish the supported transfer paths;
 the current live site and native VLC on each Ubuntu host still need host testing.
+Browser protection tests cover popup/dialog/redirect handling, known-domain
+blocking, transparent player overlays, disabling protection, initial HTTP
+redirects, unchanged media CDN/range requests and private diagnostics. Startup
+tests also cover synchronous inline autoplay bursts and real MP4 playback that
+preloads all fragments before Play, without further appends afterward.
 Startup regressions cover delayed real video after a pre-roll playlist, actual
 FFmpeg decoding after browser handoff, playing-frame selection, keeping a direct
 fallback browser alive with refreshed cookies, duplicate-fragment recovery,

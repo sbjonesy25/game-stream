@@ -21,5 +21,7 @@
   "quadrant_label_opacity_percent": 100,
   "quadrant_label_display": "always",
   "quadrant_label_timeout_ms": 2200,
-  "debug_enabled": false
+  "debug_enabled": false,
+  "browser_protection": true,
+  "browser_blocked_hosts": []
 }

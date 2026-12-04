@@ -84,6 +84,7 @@ def test_browser_decoded_fragments_continue_after_handoff(tmp_path):
     };
     let player = {core: {getCurrentPlayback: () => ({_hls: hls})}};
     const hls = new Hls(); let running = false;
+    Object.defineProperties(hls.media, {paused:{get:()=>!running}, readyState:{get:()=>running?4:0}});
     async function start() {
         if (running) return; running = true;
         // A pre-roll manifest arrives before the real player's first fragment.

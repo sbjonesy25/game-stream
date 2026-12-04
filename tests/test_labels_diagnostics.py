@@ -157,14 +157,17 @@ def test_report_separates_app_browser_driver_and_system_pressure_without_secrets
 def test_report_metadata_whitelists_settings_and_does_not_capture_legacy_urls(tmp_path, monkeypatch):
     from game_stream import resources
     path = tmp_path / 'config.json'
-    path.write_text(json.dumps({**DEFAULTS, 'root_url': 'https://private.example/CANARY_TOKEN', 'cookie_file': '/CANARY_TOKEN'}))
+    path.write_text(json.dumps({**DEFAULTS, 'root_url': 'https://private.example/CANARY_TOKEN',
+                               'cookie_file': '/CANARY_TOKEN', 'browser_blocked_hosts': ['canary-token.example.test']}))
     monkeypatch.setattr(resources.shutil, 'which', lambda *args: '/usr/bin/dpkg-query')
     monkeypatch.setattr(resources.subprocess, 'run', lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, '0.2.5', ''))
     monkeypatch.setenv('XDG_SESSION_TYPE', 'wayland')
     metadata = diagnostic_metadata(path)
     assert metadata['installed_app_version'] == '0.2.5'
     assert metadata['desktop_session'] == 'wayland'
-    assert metadata['settings'] == DEFAULTS
+    expected = {key: value for key, value in DEFAULTS.items() if key != 'browser_blocked_hosts'}
+    assert metadata['settings'] == {**expected, 'browser_blocked_host_count': 1}
+    assert 'canary-token.example.test' not in json.dumps(metadata)
     assert 'CANARY' not in json.dumps(metadata)
 
 
