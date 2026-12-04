@@ -16,6 +16,7 @@ DEFAULTS.update(quadrant_labels_enabled=True, quadrant_label_size=20, quadrant_l
                 quadrant_label_opacity_percent=100, quadrant_label_display='always',
                 quadrant_label_timeout_ms=2200, debug_enabled=False)
 DEFAULTS.update(browser_protection=True, browser_blocked_hosts=[])
+DEFAULTS.update(browser_backend='chromium')
 
 
 def xdg_path(variable, fallback, suffix):
@@ -50,6 +51,8 @@ class ConfigStore:
     def validate(self, data):
         value = {**DEFAULTS, **data}
         from .browser_guard import normalize_hosts
+        if value['browser_backend'] not in ('chromium', 'native-brave'):
+            raise ValueError('Choose Chromium or Native Brave as the source browser')
         value['browser_blocked_hosts'] = normalize_hosts(value['browser_blocked_hosts'])
         if value['quadrant_label_corner'] not in ('top-left', 'top-right', 'bottom-left', 'bottom-right'):
             raise ValueError('Choose a valid quadrant number corner')

@@ -105,7 +105,9 @@ def remove_brave_diagnostic(purge=False, dry_run=False):
     # Independent of the app runtime; never inspect or remove normal Brave data.
     data = xdg('XDG_DATA_HOME', '.local/share') / 'game-stream-brave-diagnostic'
     snap_data = Path.home() / 'snap/brave/common/game-stream-brave-diagnostic'
-    data_roots = tuple(dict.fromkeys((data, snap_data)))
+    app_roots = tuple(base.with_name(f'game-stream-brave-pane-{slot}')
+                      for base in (data, snap_data) for slot in range(1,5))
+    data_roots = tuple(dict.fromkeys((data, snap_data, *app_roots)))
     reports = xdg('XDG_STATE_HOME', '.local/state') / APP_ID / 'brave-diagnostic'
     active = False
     for root in (*data_roots, reports) if purge else data_roots:

@@ -157,9 +157,10 @@ def read_heartbeat(path):
             if isinstance(resolver, dict):
                 probe = {key: resolver[key] for key in ('blocked_requests', 'blocked_popups', 'blocked_navigations',
                          'dismissed_dialogs', 'ts_segments', 'mp4_segments',
-                         'blocked_game_navigations', 'blocked_server_redirects', 'allowed_session_hops', 'session_resumes')
+                         'blocked_game_navigations', 'blocked_server_redirects', 'allowed_session_hops', 'session_resumes',
+                         'responses', 'body_checks', 'body_failures', 'clear_segments', 'dropped')
                          if type(resolver.get(key)) is int and 0 <= resolver[key] < 2**53}
-                probe.update({key: resolver[key] for key in ('protection', 'video_seen', 'waiting_for_user', 'session_active')
+                probe.update({key: resolver[key] for key in ('protection', 'video_seen', 'waiting_for_user', 'session_active', 'native_brave')
                               if type(resolver.get(key)) is bool})
                 if resolver.get('startup_issue') in ('none', 'redirect', 'interrupted', 'network', 'certificate', 'timeout', 'session'):
                     probe['startup_issue'] = resolver['startup_issue']

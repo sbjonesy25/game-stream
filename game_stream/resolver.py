@@ -73,19 +73,26 @@ def load_cookies(path):
 
 def resolve(url, cookie_file='', visible=False, cancel=None, timeout=150,
             on_ready=None, on_status=None, auto_play=False, max_height=720,
-            browser_protection=True, blocked_hosts=(), on_diagnostics=None):
+            browser_protection=True, blocked_hosts=(), on_diagnostics=None,
+            browser_backend='chromium', browser_slot=1):
     """With on_ready, run a browser bridge until cancellation; otherwise discover HLS."""
     validate_url(url)
     if type(max_height) is not int or max_height not in (0, 720, 1080):
         raise ValueError('Invalid browser source quality')
     if type(browser_protection) is not bool:
         raise ValueError('Invalid browser protection setting')
-    cookies = load_cookies(cookie_file)
+    if browser_backend not in ('chromium', 'native-brave'):
+        raise ValueError('Choose a supported source browser in Preferences.')
     if urlsplit(url).path.lower().endswith('.m3u8'):
-        source = Source(url, cookies=cookies)
+        source = Source(url, cookies=load_cookies(cookie_file))
         if on_ready:
             on_ready(source)
         return source
+    if browser_backend == 'native-brave':
+        from .native_brave import resolve_native
+        return resolve_native(url, cancel=cancel, on_ready=on_ready, on_status=on_status,
+                              on_diagnostics=on_diagnostics, slot=browser_slot, timeout=timeout)
+    cookies = load_cookies(cookie_file)
     from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout, Error as BrowserError
     from .bridge import BrowserRelay
     from .cmaf import CmafRelay

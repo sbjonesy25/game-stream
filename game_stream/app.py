@@ -112,7 +112,7 @@ class ResolverWorker(QThread):
     diagnostics = Signal(object, int)
 
     def __init__(self, url, cookies, visible, parent, auto_play=False, generation=0, max_height=720,
-                 browser_protection=True, blocked_hosts=()):
+                 browser_protection=True, blocked_hosts=(), browser_backend='chromium', browser_slot=1):
         super().__init__(parent)
         self.args = (url, cookies, visible)
         self.cancel = Event()
@@ -121,6 +121,7 @@ class ResolverWorker(QThread):
         self.max_height = max_height
         self.browser_protection = browser_protection
         self.blocked_hosts = tuple(blocked_hosts)
+        self.browser_backend, self.browser_slot = browser_backend, browser_slot
 
     def run(self):
         try:
@@ -129,6 +130,7 @@ class ResolverWorker(QThread):
                     on_status=lambda message: self.status.emit(message, self.generation), auto_play=self.auto_play,
                     max_height=self.max_height, browser_protection=self.browser_protection,
                     blocked_hosts=self.blocked_hosts,
+                    browser_backend=self.browser_backend, browser_slot=self.browser_slot,
                     on_diagnostics=lambda value: self.diagnostics.emit(value, self.generation))
         except Exception as exc:
             if self.cancel.is_set():
@@ -324,7 +326,8 @@ class Pane(QFrame):
                                      self.wall.browser.isChecked(), self, auto_play=auto_play, generation=generation,
                                      max_height=self.wall.browser_max_height,
                                      browser_protection=self.wall.browser_protection,
-                                     blocked_hosts=self.wall.browser_blocked_hosts)
+                                     blocked_hosts=self.wall.browser_blocked_hosts,
+                                     browser_backend=self.wall.browser_backend, browser_slot=self.number)
         # Bound QWidget slots keep all widget/VLC operations on the GUI thread.
         self.worker.resolved.connect(self.source_ready)
         self.worker.failed.connect(self.source_failed)
@@ -452,6 +455,7 @@ class Wall(QMainWindow):
         self.theme = DEFAULTS['theme']
         self.browser_max_height = DEFAULTS['browser_max_height']
         self.browser_protection = DEFAULTS['browser_protection']
+        self.browser_backend = DEFAULTS['browser_backend']
         self.browser_blocked_hosts = list(DEFAULTS['browser_blocked_hosts'])
         self.quadrant_labels_enabled = DEFAULTS['quadrant_labels_enabled']
         self.quadrant_label_size = DEFAULTS['quadrant_label_size']
@@ -600,7 +604,7 @@ class Wall(QMainWindow):
         for key in ('audio_border_enabled', 'audio_border_color', 'overlay_enabled',
                     'overlay_on_shortcuts', 'overlay_timeout_ms', 'three_pane_layout', 'three_pane_primary',
                     'overlay_opacity_percent', 'button_text_size', 'theme', 'browser_max_height',
-                    'browser_protection', 'browser_blocked_hosts',
+                    'browser_protection', 'browser_blocked_hosts', 'browser_backend',
                     'quadrant_labels_enabled', 'quadrant_label_size', 'quadrant_label_corner',
                     'quadrant_label_offset_x', 'quadrant_label_offset_y', 'quadrant_label_opacity_percent',
                     'quadrant_label_display', 'quadrant_label_timeout_ms'):

@@ -7,6 +7,59 @@ fragmented MP4 submitted to browser MediaSource, or discover
 ordinary HLS URLs, then VLC plays just the video in the wall.
 The normal viewing window does not embed the source website.
 
+## Native Brave playback (experimental, 0.2.15)
+
+The host tests found that ordinary native Brave with Shields plays the game;
+opening a debugging port preserves playback; attaching Playwright brings back
+the ads/redirects. A small Target/Network observer remains compatible with playback.
+Version 0.2.15 adds an optional resolver built around that observed working route.
+
+Install the current package, then choose **Preferences → Browser → Source browser →
+Native Brave — clear TS (experimental)** and save. Load a game in a quadrant,
+keep Shields enabled, and press Play in the Brave window. Switch back to Game
+Stream to view the video once its status says connected. First use of each
+quadrant's separate profile opens Components for 30 seconds to permit filter
+updates. Brave must already be installed; Snap and native launchers are supported.
+`GAME_STREAM_BRAVE` can select an executable. The existing Chromium resolver is
+the default; direct `.m3u8` inputs retain the existing HTTP playback path.
+
+This route launches Brave directly and uses its bundled Node websocket transport
+without starting a Playwright browser session. Only Network and Target routing
+commands are sent: no Runtime/Debugger domain, page hooks, request cancellation,
+redirect rewriting or app ad rules. Shields supplies the filtering. Cookies stay
+in the owned Brave profile; ordinary sign-in/consent remains in that window.
+Cookie-file import, automatic Play and app quality controls apply to Chromium;
+select quality manually in native Brave (720p is recommended for four streams).
+The native source stays visible and muted while VLC supplies the quadrant audio.
+
+Supported handoff is complete **clear MPEG-TS with video/audio in one stream** from browser XHR/Fetch/Media
+responses, including TS behind a prefix of up to 64 KiB and limited JSON/base64
+wrappers. Packet alignment and PTS duration are validated; response MIME alone
+cannot claim a source. The first valid TS frame is selected; stale-frame renewal
+can replace its relay. Video and audio use the existing bounded live relay.
+Inspection is limited to 4 MiB per body, two body reads in flight and a bounded
+pipe; each relay retains at most eight segments/48 MiB. Bridge fragments stay in
+memory; Brave retains its normal browser cache in the owned profile.
+Plain/encoded fragmented MP4, custom encrypted or image-transformed payloads,
+DRM, separate audio/video TS remuxing and byte-range segments sharing one URL are not supported by this route.
+An unrelated clear TS ad in the same frame can still need source selection work.
+
+Each quadrant uses a separate marked `game-stream-brave-pane-1` through `-4`
+directory under `~/.local/share/`, or `~/snap/brave/common/` for Snap (native XDG
+overrides apply). Personal Brave profiles and the diagnostic profile are separate.
+Stop, URL replacement and shutdown terminate only the owned source/transport and
+close the relay. An observer disconnect gets bounded reconnect attempts while
+Brave remains open. Unsupported media leaves the working browser open with a
+status message; use another server or Stop/reload. Uninstall removes only marked,
+inactive app profiles. Settings/session/report retention remains unchanged.
+
+Local native-Chromium fixtures exercised prefixed/plain TS and FFmpeg video/audio
+decoding plus cleanup. Real Snap Brave, its Shields behavior and this live site's
+**in-app** handoff still need the user's host test. Browser-only success does not
+prove that its current payload is supported. Keeping both browser playback and
+VLC active still consumes CPU/RAM; this is not a verified long-run memory fix.
+See [validation/native-brave-0.2.15.md](validation/native-brave-0.2.15.md).
+
 ## Diagnose StreamEast loading with native Brave
 
 Version 0.2.14 fixes Snap launcher/profile support in the separate diagnostic
@@ -91,11 +144,11 @@ The Snap startup regression is documented in
 
 ## Shareable Ubuntu installer
 
-Download **[game-stream_0.2.14_amd64.deb](releases/game-stream_0.2.14_amd64.deb)**
+Download **[game-stream_0.2.15_amd64.deb](releases/game-stream_0.2.15_amd64.deb)**
 from `releases/` and install with:
 
 ```bash
-sudo apt install ./game-stream_0.2.14_amd64.deb
+sudo apt install ./game-stream_0.2.15_amd64.deb
 ```
 
 This is the Ubuntu/Linux installer; Android APK files do not run on Ubuntu.
@@ -128,7 +181,7 @@ download still require a host test.
 
 ### Update an installed application
 
-Install the current v0.2.14 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
+Install the current v0.2.15 package to get these controls. After that, use **Preferences → Updates → Save & check for updates…**. When a newer version is available, choose Yes to download it. Playback
 continues during the download; you can cancel without closing the app. The app
 checks the size, SHA256 checksum and Debian package name/version/architecture,
 saves the session, then closes all its source browsers. A detached helper waits
@@ -858,7 +911,7 @@ Close Game Stream, then from this checkout run:
 git pull
 ./scripts/uninstall-current-setup.sh --dry-run
 ./scripts/uninstall-current-setup.sh
-sudo apt install ./releases/game-stream_0.2.14_amd64.deb
+sudo apt install ./releases/game-stream_0.2.15_amd64.deb
 ```
 
 This removes old launcher/icon registration and only an editable console package
@@ -869,7 +922,7 @@ preferences too. Custom/symlinked environments and unrelated package installs
 are left alone. Launch the installed app from Applications afterward.
 
 The installer already provides **`game-stream-uninstall`**. A separate
-**[`game-stream-uninstaller_0.2.14.tar.gz`](releases/game-stream-uninstaller_0.2.14.tar.gz)**
+**[`game-stream-uninstaller_0.2.15.tar.gz`](releases/game-stream-uninstaller_0.2.15.tar.gz)**
 bundle and **[`uninstall-game-stream.sh`](releases/uninstall-game-stream.sh)**
 are also included in `releases/`; they work without a checkout or Qt/Python app
 runtime. Run `bash uninstall-game-stream.sh` as your normal desktop user. The
@@ -896,7 +949,7 @@ through the relay with FFmpeg. The FFmpeg test explicitly skips when FFmpeg is
 absent. The Chromium test requires Playwright's browser or a system `chromium` /
 `chromium-browser`; set `GAME_STREAM_CHROMIUM=/path/to/chromium` to choose one.
 
-Current development validation: **163 tests passed on Python 3.12 and 3.14** with
+Current development validation: **169 tests passed on Python 3.12 and 3.14** with
 PySide6 6.12.0 and Playwright 1.64.1, including Chromium discovery and FFmpeg
 decoding. Added tests exercise a JSON/image-labelled transport in a real browser,
 continued fragment delivery after handoff, bounded relay memory, discontinuities,

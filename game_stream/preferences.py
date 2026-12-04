@@ -49,6 +49,12 @@ class PreferencesDialog(QDialog):
         self.quality.setToolTip('Applies to new browser bridge loads when the provider offers multiple qualities. Direct HLS is unchanged.')
         playback_form.addRow('Browser source quality', self.quality)
         self.protection = QCheckBox('Block known ads and keep the selected game open')
+        self.backend = QComboBox()
+        self.backend.addItem('Chromium (existing resolver)', 'chromium')
+        self.backend.addItem('Native Brave — clear TS (experimental)', 'native-brave')
+        self.backend.setCurrentIndex(self.backend.findData(current['browser_backend']))
+        self.backend.setToolTip('Native Brave requires installed Brave. It uses Shields and a separate visible profile per quadrant. App protection rules and automatic quality selection apply to Chromium.')
+        browser_form.addRow('Source browser', self.backend)
         self.protection.setChecked(current['browser_protection'])
         browser_form.addRow('Browser protection', self.protection)
         browser_hint = QLabel('Protection blocks extra windows, known ad/trackers, common ad overlays, '
@@ -238,6 +244,7 @@ class PreferencesDialog(QDialog):
                 button_text_size=self.text_size.value(), solo_audio=self.solo.isChecked(), show_browser=self.browser.isChecked(),
                 theme=self.theme.currentData(), browser_max_height=self.quality.currentData(),
                 browser_protection=self.protection.isChecked(),
+                browser_backend=self.backend.currentData(),
                 browser_blocked_hosts=[line.strip() for line in self.blocked_hosts.toPlainText().splitlines() if line.strip()],
                 quadrant_labels_enabled=self.number_labels.isChecked(), quadrant_label_size=self.number_size.value(),
                 quadrant_label_corner=self.number_corner.currentData(),
